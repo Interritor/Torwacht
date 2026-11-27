@@ -518,9 +518,8 @@ impl Engine {
         }
         self.new_day().blocked_today += 1;
         let settings = self.settings.lock().unwrap().clone();
-        if settings.resolve_hosts {
-            ev.host = net::RESOLVER.lookup(&ev.remote_addr);
-        }
+        // Angefragte Namen sind passiv mitgelesen und kommen immer; die Rückwärtsauflösung nur auf Wunsch.
+        ev.host = if settings.resolve_hosts { net::host(&ev.app, &ev.remote_addr) } else { net::seen_name(&ev.app, &ev.remote_addr) };
         ev.country = self.country(&ev.remote_addr);
         // Ziel auf einer Blockliste: nie nachfragen, protokollieren und melden.
         let listed = self.bl.lock().unwrap().lookup(&ev.remote_addr).map(String::from);
@@ -705,7 +704,7 @@ impl Engine {
                 local_port: c.local_port,
                 remote_addr: c.remote_addr.clone(),
                 remote_port: c.remote_port,
-                host: net::RESOLVER.lookup(&c.remote_addr),
+                host: net::host(&c.app, &c.remote_addr),
                 verdict: Verdict::Prompted,
                 count: 1,
                 seq: 0,
@@ -792,7 +791,7 @@ impl Engine {
             let cut = conns::kill_one(&c);
             win::log(&format!("Blockliste: offene Verbindung {} → {}:{} ({list}) {}", c.app, c.remote_addr, c.remote_port, if cut { "getrennt" } else { "nicht trennbar (IPv6)" }));
             self.new_day().listed_today += 1;
-            let host = net::RESOLVER.lookup(&c.remote_addr);
+            let host = net::host(&c.app, &c.remote_addr);
             let target = host.clone().unwrap_or_else(|| c.remote_addr.clone());
             self.log.lock().unwrap().push(ConnEvent {
                 time: win::now_ms(),
@@ -1213,7 +1212,7 @@ impl Engine {
             let addr = ip.to_string();
             let listed = self.bl.lock().unwrap().lookup(&addr).map(String::from);
             let warn = !info.signature.valid || info.suspicion.is_suspicious() || listed.is_some();
-            let host = net::RESOLVER.lookup(&addr);
+            let host = net::host(&path, &addr);
             let country = self.country(&addr);
             let target = format!("{}:{port}", host.clone().unwrap_or_else(|| addr.clone()));
             let text = format!(
@@ -1567,7 +1566,7 @@ impl Engine {
                     local_port: c.local_port,
                     remote_addr: c.remote_addr.clone(),
                     remote_port: c.remote_port,
-                    host: net::RESOLVER.lookup(&c.remote_addr),
+                    host: net::host(&c.app, &c.remote_addr),
                     verdict: Verdict::Learned,
                     count: 1,
                     seq: 0,
@@ -1987,7 +1986,7 @@ impl Engine {
                     None => self.log.lock().unwrap().since(since, limit),
                 };
                 for e in items.iter_mut().filter(|e| e.host.is_none()) {
-                    e.host = net::RESOLVER.lookup(&e.remote_addr);
+                    e.host = net::host(&e.app, &e.remote_addr);
                 }
                 Response::ok(items)
             }
@@ -2005,10 +2004,8 @@ impl Engine {
             Request::Connections => {
                 let resolve = self.settings.lock().unwrap().resolve_hosts;
                 let mut list = conns::list();
-                if resolve {
-                    for c in list.iter_mut() {
-                        c.host = net::RESOLVER.lookup(&c.remote_addr);
-                    }
+                for c in list.iter_mut() {
+                    c.host = if resolve { net::host(&c.app, &c.remote_addr) } else { net::seen_name(&c.app, &c.remote_addr) };
                 }
                 let idx = self.bl.lock().unwrap();
                 if !idx.is_empty() {

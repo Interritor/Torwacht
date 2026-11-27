@@ -45,6 +45,9 @@ das live mit und fragt bei Programmen ohne Regel nach.
 - **Nachfrage-Fenster:** Programm, Herausgeber laut Signatur, Ziel mit Hostname. Gilt für das ganze Programm, nur
   dieses Ziel, nur einen Port oder nur einen Dienst (svchost). Dauer: immer, 1 Stunde, bis zum Neustart oder 5 Minuten.
 - **Verbindungen live** mit Datenrate je Programm (ETW) und Verlauf
+- **Echte Hostnamen:** Torwacht liest die ETW-Ereignisse des DNS-Clients mit und zeigt den Namen, den ein Programm
+  wirklich angefragt hat (z. B. `api.discord.com`), statt des Rückwärts-Namens des Servers (`server-…cloudfront.net`).
+  Rein passiv; die Rückwärtsauflösung ist nur noch Ersatz.
 - **Protokoll** blockierter Verbindungen; aus jedem Eintrag lässt sich eine Regel machen
 - **Regeln:** alle Regeln der Windows-Firewall durchsuchen, filtern, nach Programm gruppiert anzeigen, bearbeiten,
   ein- und ausschalten, löschen

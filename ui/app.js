@@ -1153,7 +1153,7 @@ async function pageSettings(c) {
         <div class="card"><h2>Nachfragen</h2>
           ${toggle("promptInbound", "Auch bei eingehenden Verbindungen fragen", "Sonst werden eingehende Versuche nur protokolliert – im Heimnetz meist viel Rauschen (mDNS, UPnP).")}
           ${toggle("autoAllowWindows", "Windows-Programme automatisch erlauben", "Von Microsoft signierte Programme im Windows-Ordner bekommen ohne Nachfrage eine Freigabe.")}
-          ${toggle("resolveHosts", "Hostnamen auflösen", "Zeigt zu Adressen den Namen der Gegenstelle (Rückwärtsauflösung).")}
+          ${toggle("resolveHosts", "Hostnamen auflösen", "Zeigt zu Adressen auch dann einen Namen, wenn das Programm ihn nicht selbst angefragt hat (Rückwärtsauflösung per DNS). Angefragte Namen erscheinen immer.")}
           <div class="setting"><div class="grow"><b>Dauer des Lernmodus</b><span>Danach schaltet Torwacht automatisch auf „Nachfragen“.</span></div><select data-num="learnMinutes">${[5, 10, 15, 30, 60, 120].map((m) => `<option value="${m}" ${st.learnMinutes === m ? "selected" : ""}>${m} Minuten</option>`).join("")}</select></div>
         </div>
         <div class="card"><h2>Verdachts-Hinweise</h2>

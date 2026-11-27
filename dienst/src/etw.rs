@@ -35,6 +35,37 @@ struct Current {
 
 static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 
+const DNS_CLIENT: GUID = GUID::from_u128(0x1c95126e_7eea_49a9_a3fe_a378b03ddb4d);
+/// Ereignis „DNS-Abfrage abgeschlossen“.
+const DNS_QUERY_COMPLETED: u16 = 3008;
+static DNS_PROBE: Mutex<u32> = Mutex::new(0);
+
+/// DNS-Ereignis: angefragten Namen mit den gelieferten Adressen und dem anfragenden Programm merken.
+fn on_dns(r: &EVENT_RECORD) {
+    if r.EventHeader.EventDescriptor.Id != DNS_QUERY_COMPLETED || r.UserData.is_null() || r.UserDataLength < 8 {
+        return;
+    }
+    let data = unsafe { std::slice::from_raw_parts(r.UserData as *const u8, r.UserDataLength as usize) };
+    let Some(q) = torwacht_core::dns::parse_query_completed(data) else { return };
+    if q.status != 0 {
+        return;
+    }
+    let ips = torwacht_core::dns::result_addrs(&q.results);
+    if ips.is_empty() {
+        return;
+    }
+    let pid = r.EventHeader.ProcessId;
+    let app = PIDS.get(pid);
+    {
+        let mut p = DNS_PROBE.lock().unwrap();
+        if *p < 3 && ips.iter().any(is_public) {
+            *p += 1;
+            crate::win::log(&format!("ETW-DNS-Probe: PID {pid} ({app}) fragte {} → {}", q.name, ips.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", ")));
+        }
+    }
+    crate::net::record_name(&app, &q.name, &ips);
+}
+
 /// Ergebnis einer Sekunde für den Dienst.
 #[derive(Default)]
 pub struct Tick {
@@ -65,6 +96,10 @@ static PROBE: Mutex<Probe> = Mutex::new(Probe { logged: 0 });
 
 unsafe extern "system" fn on_event(rec: *mut EVENT_RECORD) {
     let r = unsafe { &*rec };
+    if r.EventHeader.ProviderId == DNS_CLIENT {
+        on_dns(r);
+        return;
+    }
     let id = r.EventHeader.EventDescriptor.Id;
     // 10/26 TCP senden, 11/27 TCP empfangen, 12/28 TCP verbunden, 42/58 UDP senden, 43/59 UDP empfangen
     let send = matches!(id, 10 | 26 | 42 | 58);
@@ -165,6 +200,11 @@ pub fn start() -> Result<(), String> {
         if r.0 != 0 {
             stop();
             return Err(format!("Netzwerk-Ereignisse ließen sich nicht abonnieren (Fehler {})", r.0));
+        }
+        // DNS-Anfragen der Programme (für echte Hostnamen). Fehlt das, bleibt die Rückwärtsauflösung.
+        let r = EnableTraceEx2(handle, &DNS_CLIENT, EVENT_CONTROL_CODE_ENABLE_PROVIDER.0, 4, u64::MAX, 0, 0, None);
+        if r.0 != 0 {
+            crate::win::log(&format!("ETW: DNS-Ereignisse ließen sich nicht abonnieren (Fehler {}), Hostnamen nur per Rückwärtsauflösung", r.0));
         }
     }
     std::thread::Builder::new()

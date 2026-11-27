@@ -47,6 +47,9 @@ programs that have no rule yet.
   program, only this target, only one port or only one service (svchost). Duration: always, 1 hour, until reboot or
   5 minutes.
 - **Live connections** with per-program data rates (ETW) and history
+- **Real host names:** Torwacht reads the DNS client's ETW events and shows the name a program actually looked up
+  (e.g. `api.discord.com`) instead of the server's reverse-DNS name (`server-…cloudfront.net`). Purely passive;
+  reverse DNS is only the fallback.
 - **Log** of blocked connections; any entry can be turned into a rule
 - **Rules:** search, filter, group by program, edit, enable/disable and delete every Windows Firewall rule
 - **Program view:** everything about one program on one page – status ("blocked", "may connect" …), signature,

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Condvar, Mutex};
+use torwacht_core::dns::NameCache;
 use torwacht_core::model::Network;
 use windows::Win32::Networking::NetworkListManager::*;
 use windows::Win32::Networking::WinSock::*;
@@ -35,6 +36,27 @@ pub fn networks() -> Vec<Network> {
         }
     }
     out
+}
+
+/// Von Programmen selbst angefragte Namen (ETW, siehe `torwacht_core::dns`).
+static NAMES: std::sync::LazyLock<Mutex<NameCache>> = std::sync::LazyLock::new(|| Mutex::new(NameCache::default()));
+
+pub fn record_name(app: &str, name: &str, ips: &[IpAddr]) {
+    NAMES.lock().unwrap().record(app, name, ips, crate::win::now_ms().max(0) as u64);
+}
+
+/// Name, den das Programm (oder zuletzt irgendein Programm) für diese Adresse angefragt hat. Rein passiv.
+pub fn seen_name(app: &str, addr: &str) -> Option<String> {
+    let ip: IpAddr = match addr.parse().ok()? {
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
+        v4 => v4,
+    };
+    NAMES.lock().unwrap().get(app, ip).map(String::from)
+}
+
+/// Name zur Gegenstelle: zuerst der angefragte Name, sonst Rückwärtsauflösung (DNS-PTR).
+pub fn host(app: &str, addr: &str) -> Option<String> {
+    seen_name(app, addr).or_else(|| RESOLVER.lookup(addr))
 }
 
 /// Hintergrund-Auflöser mit Zwischenspeicher. Anfragen landen in einer Warteschlange,

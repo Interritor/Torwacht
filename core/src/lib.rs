@@ -6,6 +6,7 @@
 
 pub mod changes;
 pub mod cleanup;
+pub mod dns;
 pub mod events;
 pub mod ipc;
 pub mod model;
