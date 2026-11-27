@@ -200,3 +200,13 @@ pub fn utc_offset_s() -> i64 {
 pub fn local_day() -> i64 {
     (now_s() + utc_offset_s()).div_euclid(86_400)
 }
+
+/// Ist die Windows-Anzeigesprache des Systems Deutsch?
+pub fn system_is_german() -> bool {
+    unsafe { (windows::Win32::Globalization::GetSystemDefaultUILanguage() & 0x3ff) == 0x07 }
+}
+
+/// Sprache der Meldungen aus der Einstellung übernehmen (`auto` = Systemsprache).
+pub fn apply_language(setting: &str) {
+    torwacht_core::l10n::set_english(torwacht_core::l10n::wants_english(setting, system_is_german()));
+}

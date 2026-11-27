@@ -3,8 +3,9 @@
 **English** · [Deutsch](README.de.md)
 
 A modern firewall control for Windows, written in Rust with a Tauri UI. It replaces the discontinued
-Windows10FirewallControl and builds on the built-in Windows Firewall — no custom drivers. The user interface is in
-German ("Torwacht" means *gatekeeper*).
+Windows10FirewallControl and builds on the built-in Windows Firewall — no custom drivers. The user interface is
+available in English and German and follows the Windows display language unless set otherwise in the settings
+("Torwacht" means *gatekeeper*).
 
 | Connection prompt | Program view |
 |---|---|
@@ -31,7 +32,7 @@ privileges, no UAC prompt). To remove it, run `C:\Program Files\Torwacht\deinsta
 | `core/` | Data model, pipe protocol and pure logic (prompts, cleanup, hash protection, network profiles, rule-watcher diff, event XML, blocklists, statistics, behavior detection, country lookup) – `cargo test -p torwacht-core` |
 | `dienst/` | Windows service (SYSTEM): firewall via COM (`INetFwPolicy2`), event log (5157 + firewall channel), ETW network events, connections, signature checks, snapshots, named pipe |
 | `app/` | Tauri UI: main window, prompt window, tray icon, program icons, game-mode detection |
-| `ui/` | Plain HTML/CSS/JS without a build step; `mock.js` simulates the service for the browser preview |
+| `ui/` | Plain HTML/CSS/JS without a build step; `mock.js` simulates the service for the browser preview; `i18n.js` plus `en-*.js` hold the English texts (German is the source language) |
 
 **Security:** The pipe `\\.\pipe\Torwacht` only accepts SYSTEM and *elevated* administrators, so a program without
 admin rights cannot allow itself. That is why the UI starts through a task with highest privileges.

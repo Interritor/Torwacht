@@ -22,11 +22,11 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Ask => "Nachfragen",
-            Mode::AllowMost => "Vieles erlauben",
-            Mode::Learn => "Lernmodus",
-            Mode::Lockdown => "Alles blockieren",
-            Mode::Off => "Aus",
+            Mode::Ask => crate::l10n::t("Nachfragen", "Ask"),
+            Mode::AllowMost => crate::l10n::t("Vieles erlauben", "Allow most"),
+            Mode::Learn => crate::l10n::t("Lernmodus", "Learning"),
+            Mode::Lockdown => crate::l10n::t("Alles blockieren", "Block everything"),
+            Mode::Off => crate::l10n::t("Aus", "Off"),
         }
     }
     /// Soll ausgehender Verkehr standardmäßig blockiert werden?
@@ -105,12 +105,12 @@ impl Protocol {
     }
     pub fn label(self) -> String {
         match self {
-            Protocol::Any => "Alle".into(),
+            Protocol::Any => crate::l10n::t("Alle", "Any").into(),
             Protocol::Tcp => "TCP".into(),
             Protocol::Udp => "UDP".into(),
             Protocol::Icmp4 => "ICMPv4".into(),
             Protocol::Icmp6 => "ICMPv6".into(),
-            Protocol::Other(n) => format!("Protokoll {n}"),
+            Protocol::Other(n) => crate::tx!("Protokoll {n}", "Protocol {n}"),
         }
     }
     /// Ports lassen sich nur bei TCP/UDP festlegen.
@@ -450,6 +450,8 @@ pub struct Settings {
     pub behavior_ignore: Vec<String>,
     /// Länder-Datenbank (DB-IP Lite) laden und Länder anzeigen.
     pub geo: bool,
+    /// Sprache von Oberfläche und Meldungen: `auto` (Systemsprache), `de` oder `en`.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -477,6 +479,7 @@ impl Default for Settings {
             upload_alert_mb: 250,
             behavior_ignore: Vec::new(),
             geo: true,
+            language: "auto".into(),
         }
     }
 }

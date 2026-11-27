@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8" />
-  <title>Torwacht – Nachfrage</title>
+  <title data-l="Torwacht – Nachfrage">Torwacht – Nachfrage</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="prompt-body">
@@ -11,12 +11,14 @@
       <img src="logo.png" alt="" data-tauri-drag-region />
       <span class="t" id="pTitle" data-tauri-drag-region>Torwacht</span>
       <div class="queue-nav" id="pQueue"></div>
-      <button class="win-btn" id="pClose" title="Später entscheiden" style="width:38px;height:38px"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg></button>
+      <button class="win-btn" id="pClose" title="Später entscheiden" data-l-title="Später entscheiden" style="width:38px;height:38px"><svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg></button>
     </div>
-    <div class="prompt-main" id="pMain"><div class="empty">Lädt …</div></div>
+    <div class="prompt-main" id="pMain"><div class="empty" data-l="Lädt …">Lädt …</div></div>
     <div class="prompt-foot" id="pFoot"></div>
   </div>
   <div class="toasts" id="toasts"></div>
+  <script src="i18n.js"></script>
+  <script src="en-common.js"></script>
   <script src="mock.js"></script>
   <script src="api.js"></script>
   <script src="prompt.js"></script>

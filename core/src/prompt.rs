@@ -156,16 +156,16 @@ pub fn rule_from_decision(p: &Prompt, d: &Decision) -> NewRule {
     let ev = &p.event;
     let title = if p.app.title.is_empty() { paths::file_name(&ev.app).to_string() } else { p.app.title.clone() };
     let verb = match d.action {
-        Action::Allow => "Erlauben",
-        Action::Block => "Blockieren",
+        Action::Allow => crate::l10n::t("Erlauben", "Allow"),
+        Action::Block => crate::l10n::t("Blockieren", "Block"),
     };
     let dir = match ev.direction {
-        Direction::Out => "ausgehend",
-        Direction::In => "eingehend",
+        Direction::Out => crate::l10n::t("ausgehend", "outbound"),
+        Direction::In => crate::l10n::t("eingehend", "inbound"),
     };
     let mut r = NewRule {
         name: format!("{title} – {verb} ({dir})"),
-        description: format!("Angelegt von Torwacht auf Nachfrage für {}", ev.app),
+        description: crate::tx!("Angelegt von Torwacht auf Nachfrage für {}", "Created by Torwacht from a prompt for {}", ev.app),
         app: Some(ev.app.clone()),
         service: None,
         direction: ev.direction,

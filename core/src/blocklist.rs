@@ -12,6 +12,7 @@ pub struct Source {
     pub id: &'static str,
     pub name: &'static str,
     pub about: &'static str,
+    pub about_en: &'static str,
     pub urls: &'static [&'static str],
 }
 
@@ -20,12 +21,14 @@ pub const SOURCES: &[Source] = &[
         id: "spamhaus",
         name: "Spamhaus DROP",
         about: "Gekaperte oder vollständig von Kriminellen betriebene Netzbereiche (IPv4 und IPv6)",
+        about_en: "Hijacked networks or networks run entirely by criminals (IPv4 and IPv6)",
         urls: &["https://www.spamhaus.org/drop/drop.txt", "https://www.spamhaus.org/drop/dropv6.txt"],
     },
     Source {
         id: "feodo",
         name: "abuse.ch Feodo Tracker",
         about: "Aktive Steuerserver von Botnetzen (z. B. Emotet, QakBot, Pikabot)",
+        about_en: "Active command-and-control servers of botnets (e.g. Emotet, QakBot, Pikabot)",
         urls: &["https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"],
     },
 ];

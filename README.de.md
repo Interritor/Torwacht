@@ -3,7 +3,8 @@
 [English](README.md) · **Deutsch**
 
 Moderne Firewall-Steuerung für Windows – Rust + Tauri. Ersatz für Windows10FirewallControl, aufgebaut auf der
-Windows-Firewall (keine eigenen Treiber). Die Oberfläche ist auf Deutsch.
+Windows-Firewall (keine eigenen Treiber). Die Oberfläche gibt es auf Deutsch und Englisch; ohne eigene Einstellung
+folgt sie der Anzeigesprache von Windows.
 
 | Nachfrage | Programm-Ansicht |
 |---|---|
@@ -30,7 +31,7 @@ kein UAC-Dialog) ein. Entfernen: `C:\Program Files\Torwacht\deinstall.ps1`.
 | `core/` | Datenmodell, Pipe-Protokoll, reine Logik (Nachfragen, Aufräumen, Hash-Schutz, Netzwerk-Profile, Wächter-Diff, Ereignis-XML) – `cargo test -p torwacht-core` |
 | `dienst/` | Windows-Dienst (SYSTEM): Firewall über COM (`INetFwPolicy2`), Ereignisprotokoll (5157 + Firewall-Kanal), ETW-Datenraten, Verbindungen, Signaturprüfung, Schnappschüsse, Named Pipe |
 | `app/` | Tauri-Oberfläche: Hauptfenster, Nachfrage-Fenster, Infobereich-Symbol, Programmsymbole |
-| `ui/` | HTML/CSS/JS ohne Build-Schritt; `mock.js` simuliert den Dienst für die Browser-Vorschau |
+| `ui/` | HTML/CSS/JS ohne Build-Schritt; `mock.js` simuliert den Dienst für die Browser-Vorschau; `i18n.js` und `en-*.js` enthalten die englischen Texte (Ausgangssprache ist Deutsch) |
 
 **Sicherheit:** Die Pipe `\\.\pipe\Torwacht` lässt nur SYSTEM und *erhöhte* Administratoren zu. Ein Programm ohne
 Adminrechte kann sich also nicht selbst freischalten. Deshalb startet die Oberfläche über eine Aufgabe mit höchsten Rechten.

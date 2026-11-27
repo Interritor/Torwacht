@@ -54,16 +54,16 @@ pub fn upload_alert(tx: u64, rx: u64, threshold: u64) -> bool {
 pub fn interval_text(s: f64) -> String {
     let s = s.round() as u64;
     if s < 60 {
-        format!("alle {s} Sekunden")
+        crate::tx!("alle {s} Sekunden", "every {s} seconds")
     } else if s < 5400 {
         let m = (s as f64 / 60.0).round() as u64;
         if m == 1 {
-            "jede Minute".into()
+            crate::l10n::t("jede Minute", "every minute").into()
         } else {
-            format!("alle {m} Minuten")
+            crate::tx!("alle {m} Minuten", "every {m} minutes")
         }
     } else {
-        format!("alle {} Stunden", (s as f64 / 3600.0).round() as u64)
+        crate::tx!("alle {} Stunden", "every {} hours", (s as f64 / 3600.0).round() as u64)
     }
 }
 

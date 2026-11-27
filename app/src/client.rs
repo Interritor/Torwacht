@@ -25,14 +25,14 @@ fn open(pipe: &str) -> Result<std::fs::File, String> {
                     231 if attempt < 2 => unsafe {
                         let _ = WaitNamedPipeW(&name, 2000);
                     },
-                    2 => return Err(format!("{OFFLINE}Der Torwacht-Dienst läuft nicht.")),
-                    5 => return Err(format!("{OFFLINE}Kein Zugriff auf den Dienst – Torwacht braucht Administratorrechte.")),
-                    _ => return Err(format!("{OFFLINE}Dienst nicht erreichbar ({}).", e.message())),
+                    2 => return Err(torwacht_core::tx!("{OFFLINE}Der Torwacht-Dienst läuft nicht.", "{OFFLINE}The Torwacht service is not running.")),
+                    5 => return Err(torwacht_core::tx!("{OFFLINE}Kein Zugriff auf den Dienst – Torwacht braucht Administratorrechte.", "{OFFLINE}No access to the service – Torwacht needs administrator rights.")),
+                    _ => return Err(torwacht_core::tx!("{OFFLINE}Dienst nicht erreichbar ({}).", "{OFFLINE}Service not reachable ({}).", e.message())),
                 }
             }
         }
     }
-    Err(format!("{OFFLINE}Der Dienst ist ausgelastet."))
+    Err(torwacht_core::tx!("{OFFLINE}Der Dienst ist ausgelastet.", "{OFFLINE}The service is busy."))
 }
 
 pub fn call(req: &Value) -> Result<Value, String> {
@@ -56,18 +56,18 @@ fn call_on(pipe: &str, req: &Value) -> Result<Value, String> {
             Err(e) => return Err(format!("{OFFLINE}{e}")),
         }
         if buf.len() > torwacht_core::ipc::MAX_MESSAGE {
-            return Err("Antwort des Dienstes zu groß".into());
+            return Err(torwacht_core::l10n::t("Antwort des Dienstes zu groß", "Response from the service too large").into());
         }
     }
     if buf.is_empty() {
-        return Err(format!("{OFFLINE}Der Dienst hat nicht geantwortet."));
+        return Err(torwacht_core::tx!("{OFFLINE}Der Dienst hat nicht geantwortet.", "{OFFLINE}The service did not respond."));
     }
     let resp: Response = serde_json::from_slice(buf.split(|b| *b == b'\n').next().unwrap_or(&[]))
-        .map_err(|e| format!("Antwort des Dienstes unlesbar: {e}"))?;
+        .map_err(|e| torwacht_core::tx!("Antwort des Dienstes unlesbar: {e}", "Response from the service unreadable: {e}"))?;
     if resp.ok {
         Ok(resp.data)
     } else {
-        Err(resp.error.unwrap_or_else(|| "Unbekannter Fehler".into()))
+        Err(resp.error.unwrap_or_else(|| torwacht_core::l10n::t("Unbekannter Fehler", "Unknown error").into()))
     }
 }
 

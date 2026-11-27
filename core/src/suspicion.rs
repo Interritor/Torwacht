@@ -38,12 +38,15 @@ pub enum Flag {
 impl Flag {
     pub fn text(&self) -> String {
         match self {
-            Flag::Masquerade { name, expected } => format!("Trägt den Namen des Windows-Programms {name}, liegt aber nicht in {expected} – typische Tarnung von Schadsoftware."),
-            Flag::Lookalike { like } => format!("Der Name ähnelt dem Windows-Programm {like} zum Verwechseln."),
-            Flag::Lolbin { name } => format!("{name} ist ein Windows-Werkzeug, das Angreifer oft missbrauchen, um Schadcode aus dem Internet nachzuladen."),
-            Flag::UnsignedUserDir { place } => format!("Nicht signiert und gestartet aus „{place}“ – dort landen Downloads und Schadsoftware gleichermaßen."),
-            Flag::UnsignedSystemFile => "Liegt im Windows-Ordner, hat aber keine gültige Signatur.".into(),
-            Flag::BadSignature { signer } => format!("Die Signatur von „{signer}“ ist ungültig – die Datei wurde womöglich verändert."),
+            Flag::Masquerade { name, expected } => crate::tx!("Trägt den Namen des Windows-Programms {name}, liegt aber nicht in {expected} – typische Tarnung von Schadsoftware.", "Uses the name of the Windows program {name} but is not located in {expected} – a typical malware disguise."),
+            Flag::Lookalike { like } => crate::tx!("Der Name ähnelt dem Windows-Programm {like} zum Verwechseln.", "The name is confusingly similar to the Windows program {like}."),
+            Flag::Lolbin { name } => crate::tx!("{name} ist ein Windows-Werkzeug, das Angreifer oft missbrauchen, um Schadcode aus dem Internet nachzuladen.", "{name} is a Windows tool that attackers often abuse to download malicious code from the internet."),
+            Flag::UnsignedUserDir { place } => {
+                let place = place_label(place);
+                crate::tx!("Nicht signiert und gestartet aus „{place}“ – dort landen Downloads und Schadsoftware gleichermaßen.", "Not signed and started from “{place}” – where downloads and malware alike end up.")
+            },
+            Flag::UnsignedSystemFile => crate::l10n::t("Liegt im Windows-Ordner, hat aber keine gültige Signatur.", "Located in the Windows folder but has no valid signature.").into(),
+            Flag::BadSignature { signer } => crate::tx!("Die Signatur von „{signer}“ ist ungültig – die Datei wurde womöglich verändert.", "The signature from “{signer}” is invalid – the file may have been tampered with."),
         }
     }
 }
@@ -63,7 +66,7 @@ impl Assessment {
         self.level > Level::None
     }
     pub fn summary(&self) -> String {
-        self.reasons.first().cloned().unwrap_or_default()
+        self.flags.first().map(Flag::text).or_else(|| self.reasons.first().cloned()).unwrap_or_default()
     }
 }
 
@@ -202,6 +205,19 @@ fn is_swap(a: &str, b: &str) -> bool {
 }
 
 /// Orte, an die jedes Programm ohne Adminrechte schreiben kann – spezifischere zuerst.
+/// Ort für Texte in der aktuellen Sprache (die Kennung selbst bleibt deutsch, die Oberfläche übersetzt sie auch).
+fn place_label(place: &str) -> &str {
+    if !crate::l10n::english() {
+        return place;
+    }
+    match place {
+        "Papierkorb" => "Recycle Bin",
+        "Temp-Ordner" => "Temp folder",
+        "Öffentlicher Benutzerordner" => "Public user folder",
+        other => other,
+    }
+}
+
 fn user_place(norm: &str) -> Option<(&'static str, bool)> {
     const PLACES: &[(&str, &str, bool)] = &[
         (r"\$recycle.bin\", "Papierkorb", true),

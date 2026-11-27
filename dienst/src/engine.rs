@@ -16,6 +16,8 @@ use torwacht_core::ipc::{Request, Response};
 use torwacht_core::model::*;
 use torwacht_core::prompt::{self, LogBook, PromptBook, Reaction};
 use torwacht_core::{changes, cleanup, events, netprofile, paths, trust};
+use torwacht_core::l10n::t;
+use torwacht_core::tx;
 
 use crate::evt::Source;
 use crate::fw::Firewall;
@@ -149,7 +151,7 @@ fn findings_path() -> std::path::PathBuf {
 fn fmt_bytes(n: u64) -> String {
     let mb = n as f64 / 1_048_576.0;
     if mb >= 1024.0 {
-        format!("{:.1} GB", mb / 1024.0).replace('.', ",")
+        dec_text(format!("{:.1} GB", mb / 1024.0))
     } else if mb >= 1.0 {
         format!("{} MB", mb.round() as u64)
     } else {
@@ -185,6 +187,7 @@ fn save<T: Serialize>(p: &std::path::Path, v: &T, pretty: bool) {
 impl Engine {
     pub fn new() -> Engine {
         let settings: Settings = load(&settings_path());
+        win::apply_language(&settings.language);
         let mut persist: Persist = load(&state_path());
         if persist.next_tw_id == 0 {
             persist.next_tw_id = 1;
@@ -280,8 +283,9 @@ impl Engine {
         }
     }
 
-    fn clear_problem(&self, prefix: &str) {
-        self.rt.lock().unwrap().problems.retain(|p| !p.starts_with(prefix));
+    /// Problem mit diesem Anfang (deutsch oder englisch) als erledigt markieren.
+    fn clear_problem(&self, de: &str, en: &str) {
+        self.rt.lock().unwrap().problems.retain(|p| !p.starts_with(de) && !p.starts_with(en));
     }
 
     // ───────────────────────────── Regeln ─────────────────────────────
@@ -461,7 +465,7 @@ impl Engine {
                 drop(s);
                 self.save_settings();
                 self.save_state();
-                self.notice("info", "Lernmodus beendet", "Torwacht fragt ab jetzt bei unbekannten Programmen nach.");
+                self.notice("info", t("Lernmodus beendet", "Learning mode finished"), t("Torwacht fragt ab jetzt bei unbekannten Programmen nach.", "From now on, Torwacht asks about unknown programs."));
             }
         }
         let (mode, from) = self.effective_mode();
@@ -474,11 +478,11 @@ impl Engine {
         if changed.0 {
             match self.apply_mode(mode) {
                 Ok(()) => {
-                    self.clear_problem("Modus");
-                    let why = from.map(|n| format!(" (Netzwerk „{n}“)")).unwrap_or_default();
-                    self.notice("info", format!("Modus: {}", mode.label()), format!("Torwacht arbeitet jetzt im Modus „{}“{why}.", mode.label()));
+                    self.clear_problem("Modus", "Mode");
+                    let why = from.map(|n| tx!(" (Netzwerk „{n}“)", " (network “{n}”)")).unwrap_or_default();
+                    self.notice("info", tx!("Modus: {}", "Mode: {}", mode.label()), tx!("Torwacht arbeitet jetzt im Modus „{}“{why}.", "Torwacht is now in “{}” mode{why}.", mode.label()));
                 }
-                Err(e) => self.problem(format!("Modus „{}“ ließ sich nicht anwenden: {e}", mode.label())),
+                Err(e) => self.problem(tx!("Modus „{}“ ließ sich nicht anwenden: {e}", "Mode “{}” could not be applied: {e}", mode.label())),
             }
         }
     }
@@ -583,8 +587,8 @@ impl Engine {
             }
             Reaction::AutoAllow => {
                 let rule = NewRule {
-                    name: format!("{} – Erlauben (Windows, automatisch)", info.title),
-                    description: "Von Torwacht automatisch erlaubt: von Microsoft signiertes Windows-Programm.".into(),
+                    name: tx!("{} – Erlauben (Windows, automatisch)", "{} – Allow (Windows, automatic)", info.title),
+                    description: t("Von Torwacht automatisch erlaubt: von Microsoft signiertes Windows-Programm.", "Allowed automatically by Torwacht: Windows program signed by Microsoft.").into(),
                     app: Some(ev.app.clone()),
                     direction: ev.direction,
                     action: Action::Allow,
@@ -595,7 +599,7 @@ impl Engine {
                 match self.add_rule(&rule) {
                     Ok(_) => {
                         ev.verdict = Verdict::AutoAllowed;
-                        self.notice("info", "Automatisch erlaubt", format!("{} (Windows-Programm)", info.title));
+                        self.notice("info", t("Automatisch erlaubt", "Allowed automatically"), tx!("{} (Windows-Programm)", "{} (Windows program)", info.title));
                         self.rebaseline();
                     }
                     Err(e) => win::log(&format!("Automatisch erlauben fehlgeschlagen: {e}")),
@@ -619,8 +623,8 @@ impl Engine {
         let mut ok = true;
         for direction in [Direction::Out, Direction::In] {
             let rule = NewRule {
-                name: format!("{} – Blockiert: Verdacht ({})", info.title, if direction == Direction::Out { "ausgehend" } else { "eingehend" }),
-                description: format!("Von Torwacht wegen Verdacht blockiert: {reason}"),
+                name: tx!("{} – Blockiert: Verdacht ({})", "{} – Blocked: suspicious ({})", info.title, if direction == Direction::Out { t("ausgehend", "outbound") } else { t("eingehend", "inbound") }),
+                description: tx!("Von Torwacht wegen Verdacht blockiert: {reason}", "Blocked by Torwacht as suspicious: {reason}"),
                 app: Some(app.to_string()),
                 direction,
                 action: Action::Block,
@@ -635,8 +639,12 @@ impl Engine {
         }
         let killed = if pid > 4 { conns::kill_tcp(pid) } else { 0 };
         self.prompts.lock().unwrap().drop_app(app, Direction::Out);
-        let extra = if killed > 0 { format!(" {killed} offene Verbindung(en) wurden getrennt.") } else { String::new() };
-        self.notice("warn", "Verdächtiges Programm blockiert", format!("{} ({})\n{reason}{extra}", info.title, app));
+        let extra = match killed {
+            0 => String::new(),
+            1 => t(" Eine offene Verbindung wurde getrennt.", " One open connection was cut.").into(),
+            n => tx!(" {n} offene Verbindungen wurden getrennt.", " {n} open connections were cut."),
+        };
+        self.notice("warn", t("Verdächtiges Programm blockiert", "Suspicious program blocked"), format!("{} ({})\n{reason}{extra}", info.title, app));
         self.rebaseline();
         ok
     }
@@ -720,7 +728,7 @@ impl Engine {
                 }
             }
             self.log.lock().unwrap().push(ev);
-            self.notice("warn", "Verdächtiges Programm im Netz", format!("{}: {}", info.title, info.suspicion.summary()));
+            self.notice("warn", t("Verdächtiges Programm im Netz", "Suspicious program online"), format!("{}: {}", info.title, info.suspicion.summary()));
         }
     }
 
@@ -759,13 +767,18 @@ impl Engine {
             seen.insert(key, now);
         }
         let title = if paths::is_pseudo(app) { app.to_string() } else { apps::info(app).title };
-        let what = if was_open { "hatte eine Verbindung zu" } else { "wollte" };
-        let tail = if was_open { "" } else { " erreichen" };
-        self.notice(
-            "warn",
-            "Verbindung zu Schad-Server blockiert",
-            format!("{title} {what} {target}{tail} – die Adresse steht auf der Liste „{list}“. Das kann auf Schadsoftware hindeuten; prüfe das Programm am besten mit Defender."),
-        );
+        let text = if was_open {
+            tx!(
+                "{title} hatte eine Verbindung zu {target} – die Adresse steht auf der Liste „{list}“. Das kann auf Schadsoftware hindeuten; prüfe das Programm am besten mit Defender.",
+                "{title} had a connection to {target} – the address is on the list “{list}”. This can indicate malware; best scan the program with Defender."
+            )
+        } else {
+            tx!(
+                "{title} wollte {target} erreichen – die Adresse steht auf der Liste „{list}“. Das kann auf Schadsoftware hindeuten; prüfe das Programm am besten mit Defender.",
+                "{title} tried to reach {target} – the address is on the list “{list}”. This can indicate malware; best scan the program with Defender."
+            )
+        };
+        self.notice("warn", t("Verbindung zu Schad-Server blockiert", "Connection to malicious server blocked"), text);
     }
 
     /// Bestehende Verbindungen zu gelisteten Adressen kappen (die Regel greift sonst erst beim nächsten Aufbau).
@@ -857,7 +870,7 @@ impl Engine {
                         Ok(text) => {
                             let p = blocklist::parse_list(&text);
                             if p.ranges.is_empty() {
-                                entry.error = Some("Die Datei enthält keine gültigen Adressen.".into());
+                                entry.error = Some(t("Die Datei enthält keine gültigen Adressen.", "The file contains no valid addresses.").into());
                             } else {
                                 blocklists::write_cache(&w.id, &text);
                                 entry.entries = p.ranges.len();
@@ -913,8 +926,8 @@ impl Engine {
             desired.push((
                 blocklist::SERVICE_RULE_TW_ID,
                 NewRule {
-                    name: "Torwacht-Dienst – Blocklisten laden".into(),
-                    description: format!("Erlaubt dem Torwacht-Dienst, Blocklisten und Länder-Datenbank herunterzuladen. #h={}", blocklist::chunk_hash(&exe)),
+                    name: t("Torwacht-Dienst – Blocklisten laden", "Torwacht service – download blocklists").into(),
+                    description: tx!("Erlaubt dem Torwacht-Dienst, Blocklisten und Länder-Datenbank herunterzuladen. #h={}", "Allows the Torwacht service to download blocklists and the country database. #h={}", blocklist::chunk_hash(&exe)),
                     app: Some(exe),
                     direction: Direction::Out,
                     action: Action::Allow,
@@ -930,13 +943,13 @@ impl Engine {
             let n = chunks.len();
             for direction in [Direction::Out, Direction::In] {
                 for (i, c) in chunks.iter().enumerate() {
-                    let dir = if direction == Direction::Out { "ausgehend" } else { "eingehend" };
-                    let part = if n > 1 { format!(", Teil {}/{n}", i + 1) } else { String::new() };
+                    let dir = if direction == Direction::Out { t("ausgehend", "outbound") } else { t("eingehend", "inbound") };
+                    let part = if n > 1 { tx!(", Teil {}/{n}", ", part {}/{n}", i + 1) } else { String::new() };
                     desired.push((
                         blocklist::rule_tw_id(direction, i),
                         NewRule {
-                            name: format!("Torwacht – Schad-Server sperren ({dir}{part})"),
-                            description: format!("Blockliste: {} – {} Adressbereiche insgesamt. #h={}", names.join(", "), entries, blocklist::chunk_hash(c)),
+                            name: tx!("Torwacht – Schad-Server sperren ({dir}{part})", "Torwacht – block malicious servers ({dir}{part})"),
+                            description: tx!("Blockliste: {} – {} Adressbereiche insgesamt. #h={}", "Blocklist: {} – {} address ranges in total. #h={}", names.join(", "), entries, blocklist::chunk_hash(c)),
                             direction,
                             action: Action::Block,
                             enabled: true,
@@ -989,9 +1002,9 @@ impl Engine {
         }
         win::log(&format!("Blocklisten-Regeln: {} angelegt, {} entfernt", add.len(), remove.len()));
         if errors.is_empty() {
-            self.clear_problem("Blocklisten");
+            self.clear_problem("Blocklisten", "Blocklists");
         } else {
-            self.problem(format!("Blocklisten: Regeln ließen sich nicht setzen – {}", errors.join("; ")));
+            self.problem(tx!("Blocklisten: Regeln ließen sich nicht setzen – {}", "Blocklists: rules could not be set – {}", errors.join("; ")));
         }
         self.rebaseline();
     }
@@ -1196,13 +1209,18 @@ impl Engine {
                 continue;
             }
             self.behav.lock().unwrap().reported.insert(format!("up|{key}"), now);
-            let title = "Ungewöhnlich viel hochgeladen".to_string();
-            let text = format!(
+            let title = t("Ungewöhnlich viel hochgeladen", "Unusually large upload").to_string();
+            let text = tx!(
                 "{} hat in den letzten 15 Minuten {} ins Internet gesendet, aber nur {} empfangen.{}",
+                "{} sent {} to the internet in the last 15 minutes but received only {}.{}",
                 info.title,
                 fmt_bytes(tx),
                 fmt_bytes(rx),
-                if trusted { " Bei Cloud-Sicherungen oder Uploads, die du selbst gestartet hast, ist das normal." } else { " Das Programm ist nicht vertrauenswürdig signiert – prüfe es am besten mit Defender." }
+                if trusted {
+                    t(" Bei Cloud-Sicherungen oder Uploads, die du selbst gestartet hast, ist das normal.", " That's normal for cloud backups or uploads you started yourself.")
+                } else {
+                    t(" Das Programm ist nicht vertrauenswürdig signiert – prüfe es am besten mit Defender.", " The program has no trustworthy signature – best scan it with Defender.")
+                }
             );
             self.add_finding("warn", &path, FindingKind::Upload { tx, rx, minutes: 15 }, title, text);
         }
@@ -1215,19 +1233,24 @@ impl Engine {
             let host = net::host(&path, &addr);
             let country = self.country(&addr);
             let target = format!("{}:{port}", host.clone().unwrap_or_else(|| addr.clone()));
-            let text = format!(
+            let text = tx!(
                 "{} verbindet sich {} mit {target}{} – bisher {}-mal.{}",
+                "{} connects to {target}{} {} – {} times so far.{}",
                 info.title,
-                behavior::interval_text(bc.interval_s),
-                country.as_deref().map(|c| format!(" ({c})")).unwrap_or_default(),
+                // Englisch: Land vor dem Abstand („… (US) every 3 minutes“)
+                if torwacht_core::l10n::english() { country.as_deref().map(|c| format!(" ({c})")).unwrap_or_default() } else { behavior::interval_text(bc.interval_s) },
+                if torwacht_core::l10n::english() { behavior::interval_text(bc.interval_s) } else { country.as_deref().map(|c| format!(" ({c})")).unwrap_or_default() },
                 bc.count,
                 if warn {
-                    " Bei unsignierten oder verdächtigen Programmen ist das ein typisches Zeichen für Schadsoftware, die auf Befehle wartet."
+                    t(
+                        " Bei unsignierten oder verdächtigen Programmen ist das ein typisches Zeichen für Schadsoftware, die auf Befehle wartet.",
+                        " For unsigned or suspicious programs, this is a typical sign of malware waiting for commands.",
+                    )
                 } else {
-                    " Bei signierten Programmen ist das meist harmlos (Statusabfragen, Synchronisation)."
+                    t(" Bei signierten Programmen ist das meist harmlos (Statusabfragen, Synchronisation).", " For signed programs, this is usually harmless (status checks, sync).")
                 }
             );
-            let title = if warn { "Meldet sich regelmäßig bei einem Server" } else { "Regelmäßige Verbindungen" };
+            let title = if warn { t("Meldet sich regelmäßig bei einem Server", "Regularly checks in with a server") } else { t("Regelmäßige Verbindungen", "Regular connections") };
             self.add_finding(
                 if warn { "warn" } else { "info" },
                 &path,
@@ -1381,11 +1404,11 @@ impl Engine {
             let by = rule_events.iter().rev().find(|(_, n, _)| *n == name).and_then(|(_, _, a)| a.clone());
             p.next_change_id += 1;
             let shown = d.after.as_ref().or(d.before.as_ref()).map(|r| r.display.clone()).unwrap_or_default();
-            let who = by.as_deref().map(|b| format!(" von {}", paths::file_name(b))).unwrap_or_default();
+            let who = by.as_deref().map(|b| tx!(" von {}", " by {}", paths::file_name(b))).unwrap_or_default();
             notes.push(match d.kind {
-                ChangeKind::Added => format!("Neue Regel „{shown}“{who}"),
-                ChangeKind::Modified => format!("Regel „{shown}“ geändert{who}"),
-                ChangeKind::Removed => format!("Regel „{shown}“ gelöscht{who}"),
+                ChangeKind::Added => tx!("Neue Regel „{shown}“{who}", "New rule “{shown}”{who}"),
+                ChangeKind::Modified => tx!("Regel „{shown}“ geändert{who}", "Rule “{shown}” changed{who}"),
+                ChangeKind::Removed => tx!("Regel „{shown}“ gelöscht{who}", "Rule “{shown}” deleted{who}"),
             });
             let id = p.next_change_id;
             p.changes.push(RuleChange { id, time: win::now_ms(), kind: d.kind, before: d.before, after: d.after, by, state: ChangeState::Open });
@@ -1396,17 +1419,17 @@ impl Engine {
         }
         drop(p);
         self.save_state();
-        let title = if notes.len() == 1 { "Firewall-Regel geändert".to_string() } else { format!("{} Firewall-Regeln geändert", notes.len()) };
+        let title = if notes.len() == 1 { t("Firewall-Regel geändert", "Firewall rule changed").to_string() } else { tx!("{} Firewall-Regeln geändert", "{} firewall rules changed", notes.len()) };
         self.notice("warn", title, notes.into_iter().take(3).collect::<Vec<_>>().join("\n"));
     }
 
     fn resolve_change(&self, id: u64, accept: bool) -> Result<(), String> {
         let change = {
             let p = self.persist.lock().unwrap();
-            p.changes.iter().find(|c| c.id == id).cloned().ok_or("Änderung nicht gefunden")?
+            p.changes.iter().find(|c| c.id == id).cloned().ok_or(t("Änderung nicht gefunden", "Change not found"))?
         };
         if change.state != ChangeState::Open {
-            return Err("Diese Änderung wurde bereits bearbeitet.".into());
+            return Err(t("Diese Änderung wurde bereits bearbeitet.", "This change has already been handled.").into());
         }
         if !accept {
             let _g = self.fw_lock.lock().unwrap();
@@ -1414,17 +1437,17 @@ impl Engine {
             let current = fw.list()?;
             match change.kind {
                 ChangeKind::Added => {
-                    let after = change.after.as_ref().ok_or("Regel fehlt")?;
+                    let after = change.after.as_ref().ok_or(t("Regel fehlt", "Rule missing"))?;
                     if let Some(r) = current.iter().find(|r| r.identity() == after.identity()) {
                         fw.remove(&r.id)?;
                     }
                 }
                 ChangeKind::Removed => {
-                    fw.restore(change.before.as_ref().ok_or("Regel fehlt")?)?;
+                    fw.restore(change.before.as_ref().ok_or(t("Regel fehlt", "Rule missing"))?)?;
                 }
                 ChangeKind::Modified => {
-                    let before = change.before.as_ref().ok_or("Regel fehlt")?;
-                    let after = change.after.as_ref().ok_or("Regel fehlt")?;
+                    let before = change.before.as_ref().ok_or(t("Regel fehlt", "Rule missing"))?;
+                    let after = change.after.as_ref().ok_or(t("Regel fehlt", "Rule missing"))?;
                     if let Some(r) = current.iter().find(|r| r.identity() == after.identity()) {
                         if r.identity() == before.identity() {
                             // nur Ein/Aus geändert
@@ -1489,7 +1512,7 @@ impl Engine {
                 trust::ChangeVerdict::TrustedUpdate => {
                     self.persist.lock().unwrap().apps.insert(key, new.clone());
                     let info = apps::info(&app);
-                    self.notice("info", "Programm aktualisiert", format!("{} – gleicher Herausgeber ({}), Freigabe bleibt.", info.title, new.signature.signer.unwrap_or_default()));
+                    self.notice("info", t("Programm aktualisiert", "Program updated"), tx!("{} – gleicher Herausgeber ({}), Freigabe bleibt.", "{} – same publisher ({}), allow rule stays.", info.title, new.signature.signer.unwrap_or_default()));
                 }
                 trust::ChangeVerdict::Suspicious => {
                     // Freigaben aussetzen, bis der Nutzer entschieden hat
@@ -1508,7 +1531,7 @@ impl Engine {
                     }
                     let info = apps::info(&app);
                     self.prompts.lock().unwrap().offer_changed(info.clone(), known, new, win::now_ms());
-                    self.notice("warn", "Programm verändert", format!("{} hat sich verändert. Die Freigabe ist ausgesetzt, bis du entscheidest.", info.title));
+                    self.notice("warn", t("Programm verändert", "Program changed"), tx!("{} hat sich verändert. Die Freigabe ist ausgesetzt, bis du entscheidest.", "{} has changed. Its allow rule is suspended until you decide.", info.title));
                     self.rebaseline();
                 }
             }
@@ -1545,8 +1568,8 @@ impl Engine {
                 continue;
             }
             let rule = NewRule {
-                name: format!("{} – Erlauben (gelernt)", info.title),
-                description: "Im Lernmodus von Torwacht angelegt.".into(),
+                name: tx!("{} – Erlauben (gelernt)", "{} – Allow (learned)", info.title),
+                description: t("Im Lernmodus von Torwacht angelegt.", "Created by Torwacht in learning mode.").into(),
                 app: Some(c.app.clone()),
                 direction: Direction::Out,
                 action: Action::Allow,
@@ -1646,20 +1669,20 @@ impl Engine {
         if evt::audit_enabled() != Some(true) {
             match evt::enable_audit() {
                 Ok(()) => win::log("Überwachung der blockierten Verbindungen eingeschaltet"),
-                Err(e) => self.problem(format!("Überwachung: {e}")),
+                Err(e) => self.problem(tx!("Überwachung: {e}", "Auditing: {e}")),
             }
         }
         let _ = self.refresh_rules();
         if first {
             let count = self.rules.lock().unwrap().len();
-            match snapshots::create("Vor Torwacht (Ausgangszustand)", false, count) {
+            match snapshots::create(t("Vor Torwacht (Ausgangszustand)", "Before Torwacht (initial state)"), false, count) {
                 Ok(_) => win::log("Ausgangs-Schnappschuss angelegt"),
-                Err(e) => self.problem(format!("Ausgangs-Schnappschuss: {e}")),
+                Err(e) => self.problem(tx!("Ausgangs-Schnappschuss: {e}", "Initial snapshot: {e}")),
             }
             self.persist.lock().unwrap().initialized = true;
             self.save_state();
         } else if snapshots::list().iter().filter(|s| s.automatic).all(|s| win::now_ms() - s.time > 86_400_000) {
-            self.auto_snapshot("Täglicher Schnappschuss");
+            self.auto_snapshot(t("Täglicher Schnappschuss", "Daily snapshot"));
         }
         self.update_runtime();
         self.expire_tick();
@@ -1769,7 +1792,7 @@ impl Engine {
     }
 
     fn decide(&self, id: u64, d: Decision) -> Result<(), String> {
-        let p = self.prompts.lock().unwrap().take(id).ok_or("Diese Nachfrage gibt es nicht mehr.")?;
+        let p = self.prompts.lock().unwrap().take(id).ok_or(t("Diese Nachfrage gibt es nicht mehr.", "This prompt no longer exists."))?;
         let result = match &p.kind {
             PromptKind::Connection => {
                 if d.ignore {
@@ -1802,8 +1825,8 @@ impl Engine {
                     self.remove_rules(&ids)?;
                     self.persist.lock().unwrap().apps.remove(&key);
                     let block = NewRule {
-                        name: format!("{} – Blockieren (verändert)", p.app.title),
-                        description: "Von Torwacht blockiert: Programmdatei hat sich verändert.".into(),
+                        name: tx!("{} – Blockieren (verändert)", "{} – Block (changed)", p.app.title),
+                        description: t("Von Torwacht blockiert: Programmdatei hat sich verändert.", "Blocked by Torwacht: the program file has changed.").into(),
                         app: Some(p.app.path.clone()),
                         direction: Direction::Out,
                         action: Action::Block,
@@ -1830,7 +1853,7 @@ impl Engine {
 
     fn update_rule(&self, id: &str, n: &NewRule) -> Result<(), String> {
         let rules = self.refresh_rules()?;
-        let old = rules.iter().find(|r| r.id == id).cloned().ok_or("Regel nicht gefunden – wurde sie inzwischen geändert?")?;
+        let old = rules.iter().find(|r| r.id == id).cloned().ok_or(t("Regel nicht gefunden – wurde sie inzwischen geändert?", "Rule not found – has it been changed in the meantime?"))?;
         if old.is_torwacht() {
             self.remove_rules(&[old.id.clone()])?;
             self.add_rule(n)?;
@@ -1878,9 +1901,9 @@ impl Engine {
         struct Import {
             rules: Vec<Rule>,
         }
-        let data: Import = serde_json::from_str(json).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+        let data: Import = serde_json::from_str(json).map_err(|e| tx!("Datei nicht lesbar: {e}", "File not readable: {e}"))?;
         let existing: HashSet<String> = self.refresh_rules()?.iter().map(|r| r.effect_key()).collect();
-        self.auto_snapshot("Vor dem Import");
+        self.auto_snapshot(t("Vor dem Import", "Before import"));
         let mut n = 0;
         for r in data.rules.iter().filter(|r| !existing.contains(&r.effect_key())) {
             let rule = NewRule {
@@ -1934,6 +1957,7 @@ impl Engine {
                 {
                     let mut s = self.settings.lock().unwrap();
                     *s = Settings { mode: mode_before, ..settings };
+                    win::apply_language(&s.language);
                     self.log.lock().unwrap().limit = s.log_limit.max(100);
                 }
                 self.save_settings();
@@ -1968,7 +1992,7 @@ impl Engine {
             }
             Request::DeleteRules { ids } => {
                 if ids.len() > 1 {
-                    self.auto_snapshot(&format!("Vor dem Löschen von {} Regeln", ids.len()));
+                    self.auto_snapshot(&tx!("Vor dem Löschen von {} Regeln", "Before deleting {} rules", ids.len()));
                 }
                 let res = self.remove_rules(&ids);
                 self.rebaseline();
@@ -2043,10 +2067,10 @@ impl Engine {
             Request::Snapshots => Response::ok(snapshots::list()),
             Request::CreateSnapshot { label } => {
                 let count = self.rules.lock().unwrap().len();
-                r(snapshots::create(if label.trim().is_empty() { "Von Hand" } else { &label }, false, count))
+                r(snapshots::create(if label.trim().is_empty() { t("Von Hand", "Manual") } else { &label }, false, count))
             }
             Request::RestoreSnapshot { id } => {
-                self.auto_snapshot("Vor dem Wiederherstellen");
+                self.auto_snapshot(t("Vor dem Wiederherstellen", "Before restoring"));
                 let res = snapshots::restore(&id);
                 if res.is_ok() {
                     // Modus erneut anwenden, da der Schnappschuss die Standardaktionen mitbringt
@@ -2067,7 +2091,7 @@ impl Engine {
             Request::Blocklists => Response::ok(self.blocklist_status()),
             Request::UpdateBlocklists => {
                 if !self.settings.lock().unwrap().blocklists {
-                    return Response::err("Die Blocklisten sind ausgeschaltet.");
+                    return Response::err(t("Die Blocklisten sind ausgeschaltet.", "Blocklists are turned off."));
                 }
                 self.bl_updating.store(true, Ordering::Relaxed);
                 self.bl_force.store(true, Ordering::Relaxed);
@@ -2104,7 +2128,7 @@ impl Engine {
             Request::GeoStatus => Response::ok(self.geo_status()),
             Request::UpdateGeo => {
                 if !self.settings.lock().unwrap().geo {
-                    return Response::err("Die Länder-Datenbank ist ausgeschaltet.");
+                    return Response::err(t("Die Länder-Datenbank ist ausgeschaltet.", "The country database is turned off."));
                 }
                 self.geo_updating.store(true, Ordering::Relaxed);
                 self.geo_force.store(true, Ordering::Relaxed);
@@ -2113,7 +2137,7 @@ impl Engine {
             Request::CheckAddress { addr } => {
                 let a = addr.trim();
                 if a.parse::<std::net::IpAddr>().is_err() && blocklist::Range::parse(a.trim_matches(['[', ']'])).is_none() {
-                    return Response::err("Das ist keine gültige IP-Adresse.");
+                    return Response::err(t("Das ist keine gültige IP-Adresse.", "That is not a valid IP address."));
                 }
                 Response::ok(self.bl.lock().unwrap().lookup(a).map(String::from))
             }
@@ -2121,10 +2145,15 @@ impl Engine {
                 let res = evt::enable_audit();
                 self.update_runtime();
                 if res.is_ok() {
-                    self.clear_problem("Überwachung");
+                    self.clear_problem("Überwachung", "Auditing");
                 }
                 r(res)
             }
         }
     }
+}
+
+/// Kommazahl als Text: deutsch mit Komma, englisch mit Punkt.
+fn dec_text(s: String) -> String {
+    if torwacht_core::l10n::english() { s } else { s.replace('.', ",") }
 }

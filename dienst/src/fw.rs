@@ -212,7 +212,7 @@ impl Firewall {
             .zip(raw)
             .find(|(r, _)| r.id == id)
             .map(|(r, o)| (o, r))
-            .ok_or_else(|| "Regel nicht gefunden – wurde sie inzwischen geändert?".to_string())
+            .ok_or_else(|| torwacht_core::l10n::t("Regel nicht gefunden – wurde sie inzwischen geändert?", "Rule not found – has it been changed in the meantime?").to_string())
     }
 
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<Rule> {
@@ -304,15 +304,15 @@ impl Firewall {
                 let lp = norm_ports(&r.local_ports);
                 let rp = norm_ports(&r.remote_ports);
                 if !lp.is_empty() {
-                    rule.SetLocalPorts(&BSTR::from(lp.as_str())).map_err(|x| format!("Lokale Ports: {}", e(x)))?;
+                    rule.SetLocalPorts(&BSTR::from(lp.as_str())).map_err(|x| torwacht_core::tx!("Lokale Ports: {}", "Local ports: {}", e(x)))?;
                 }
                 if !rp.is_empty() {
-                    rule.SetRemotePorts(&BSTR::from(rp.as_str())).map_err(|x| format!("Ziel-Ports: {}", e(x)))?;
+                    rule.SetRemotePorts(&BSTR::from(rp.as_str())).map_err(|x| torwacht_core::tx!("Ziel-Ports: {}", "Remote ports: {}", e(x)))?;
                 }
             }
             let ra = r.remote_addresses.trim();
             if !ra.is_empty() && ra != "*" {
-                rule.SetRemoteAddresses(&BSTR::from(ra)).map_err(|x| format!("Adressen: {}", e(x)))?;
+                rule.SetRemoteAddresses(&BSTR::from(ra)).map_err(|x| torwacht_core::tx!("Adressen: {}", "Addresses: {}", e(x)))?;
             }
             rule.SetProfiles(r.profiles as i32).map_err(e)?;
             rule.SetEnabled(vb(r.enabled)).map_err(e)?;
@@ -328,7 +328,7 @@ impl Firewall {
             self.add(
                 &NewRule {
                     name: LOCKDOWN_NAME.into(),
-                    description: "Torwacht: alles Ausgehende sperren (Not-Aus).".into(),
+                    description: torwacht_core::l10n::t("Torwacht: alles Ausgehende sperren (Not-Aus).", "Torwacht: block all outbound traffic (emergency stop).").into(),
                     direction: Direction::Out,
                     action: Action::Block,
                     enabled: true,

@@ -13,7 +13,8 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_notification::NotificationExt;
-use torwacht_core::{Mode, Status};
+use torwacht_core::l10n::t;
+use torwacht_core::{tx, Mode, Status};
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 static LAST_NOTICE: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -39,13 +40,38 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-const MODES: [(Mode, &str); 5] = [
-    (Mode::Ask, "Nachfragen"),
-    (Mode::AllowMost, "Vieles erlauben"),
-    (Mode::Learn, "Lernmodus"),
-    (Mode::Lockdown, "Alles blockieren (Not-Aus)"),
-    (Mode::Off, "Aus"),
-];
+const MODES: [Mode; 5] = [Mode::Ask, Mode::AllowMost, Mode::Learn, Mode::Lockdown, Mode::Off];
+
+/// Menütext eines Modus.
+fn mode_menu_label(m: Mode) -> String {
+    match m {
+        Mode::Lockdown => t("Alles blockieren (Not-Aus)", "Block everything (emergency stop)").into(),
+        m => m.label().into(),
+    }
+}
+
+/// Sprache übernehmen (`auto` = Anzeigesprache des angemeldeten Benutzers).
+fn apply_language(setting: &str) {
+    let german = unsafe { (windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff) == 0x07 };
+    torwacht_core::l10n::set_english(torwacht_core::l10n::wants_english(setting, german));
+}
+
+/// Sprache aus den Einstellungen des Dienstes; ohne Dienst gilt die Benutzersprache.
+fn language_from_service() {
+    let lang = client::call(&client::cmd("settings")).ok().and_then(|v| v.get("language").and_then(|l| l.as_str()).map(String::from));
+    apply_language(lang.as_deref().unwrap_or("auto"));
+}
+
+/// Die Oberfläche hat die Sprache geändert: Infobereich-Menü und Tooltip neu beschriften.
+#[tauri::command]
+fn set_language(app: AppHandle, lang: String) {
+    apply_language(&lang);
+    if let Some(t) = app.state::<Mutex<Option<Tray>>>().lock().unwrap().as_ref() {
+        t.retitle();
+    }
+    *TRAY_SHOWN.lock().unwrap() = None;
+    std::thread::spawn(move || poll(&app));
+}
 
 // ───────────────────────────── Befehle ─────────────────────────────
 
@@ -93,7 +119,7 @@ fn close_prompt(app: &AppHandle) {
 
 #[tauri::command]
 async fn export_file(name: String, text: String) -> Result<bool, String> {
-    let file = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter("Torwacht-Regeln", &["json"]).save_file().await;
+    let file = rfd::AsyncFileDialog::new().set_file_name(&name).add_filter(t("Torwacht-Regeln", "Torwacht rules"), &["json"]).save_file().await;
     match file {
         Some(f) => std::fs::write(f.path(), text).map(|_| true).map_err(|e| e.to_string()),
         None => Ok(false),
@@ -102,7 +128,7 @@ async fn export_file(name: String, text: String) -> Result<bool, String> {
 
 #[tauri::command]
 async fn import_file() -> Result<Option<String>, String> {
-    let file = rfd::AsyncFileDialog::new().add_filter("Torwacht-Regeln", &["json"]).pick_file().await;
+    let file = rfd::AsyncFileDialog::new().add_filter(t("Torwacht-Regeln", "Torwacht rules"), &["json"]).pick_file().await;
     match file {
         Some(f) => std::fs::read_to_string(f.path()).map(Some).map_err(|e| e.to_string()),
         None => Ok(None),
@@ -112,8 +138,8 @@ async fn import_file() -> Result<Option<String>, String> {
 #[tauri::command]
 async fn pick_program() -> Option<String> {
     rfd::AsyncFileDialog::new()
-        .add_filter("Programme", &["exe"])
-        .add_filter("Alle Dateien", &["*"])
+        .add_filter(t("Programme", "Programs"), &["exe"])
+        .add_filter(t("Alle Dateien", "All files"), &["*"])
         .pick_file()
         .await
         .map(|f| f.path().to_string_lossy().into_owned())
@@ -124,7 +150,7 @@ async fn pick_program() -> Option<String> {
 fn reveal(path: String) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     if !std::path::Path::new(&path).exists() {
-        return Err("Die Datei gibt es nicht (mehr).".into());
+        return Err(t("Die Datei gibt es nicht (mehr).", "The file no longer exists.").into());
     }
     // Explorer liest „/select,“ selbst aus der Befehlszeile – deshalb roh übergeben, mit Anführungszeichen um den Pfad.
     std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -192,7 +218,7 @@ fn open_main(app: &AppHandle, page: Option<&str>) {
 
 fn build_prompt(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     match WebviewWindowBuilder::new(app, "prompt", WebviewUrl::App("prompt.html".into()))
-        .title("Torwacht – Nachfrage")
+        .title(t("Torwacht – Nachfrage", "Torwacht – Prompt"))
         .inner_size(480.0, 700.0)
         .resizable(false)
         .decorations(false)
@@ -263,20 +289,49 @@ struct Tray {
     icon: tauri::tray::TrayIcon,
     items: Vec<(Mode, CheckMenuItem<tauri::Wry>)>,
     quiet: CheckMenuItem<tauri::Wry>,
+    open: MenuItem<tauri::Wry>,
+    prompts: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+fn tray_open_text() -> &'static str {
+    t("Torwacht öffnen", "Open Torwacht")
+}
+fn tray_prompts_text() -> &'static str {
+    t("Offene Nachfragen", "Open prompts")
+}
+fn tray_quiet_text() -> &'static str {
+    t("Spielmodus für 1 Stunde (keine Nachfragen)", "Game mode for 1 hour (no prompts)")
+}
+fn tray_quit_text() -> &'static str {
+    t("Oberfläche beenden (Schutz bleibt aktiv)", "Quit UI (protection stays active)")
+}
+
+impl Tray {
+    /// Menütexte in der aktuellen Sprache setzen.
+    fn retitle(&self) {
+        let _ = self.open.set_text(tray_open_text());
+        let _ = self.prompts.set_text(tray_prompts_text());
+        let _ = self.quiet.set_text(tray_quiet_text());
+        let _ = self.quit.set_text(tray_quit_text());
+        for (m, item) in &self.items {
+            let _ = item.set_text(mode_menu_label(*m));
+        }
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
-    let open = MenuItem::with_id(app, "open", "Torwacht öffnen", true, None::<&str>)?;
-    let prompts = MenuItem::with_id(app, "prompts", "Offene Nachfragen", true, None::<&str>)?;
-    let quiet = CheckMenuItem::with_id(app, "quiet", "Spielmodus für 1 Stunde (keine Nachfragen)", true, false, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", tray_open_text(), true, None::<&str>)?;
+    let prompts = MenuItem::with_id(app, "prompts", tray_prompts_text(), true, None::<&str>)?;
+    let quiet = CheckMenuItem::with_id(app, "quiet", tray_quiet_text(), true, false, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let mut items = Vec::new();
-    for (m, label) in MODES {
+    for m in MODES {
         let id = format!("mode:{}", serde_json::to_value(m).unwrap().as_str().unwrap_or(""));
-        items.push((m, CheckMenuItem::with_id(app, id, label, true, false, None::<&str>)?));
+        items.push((m, CheckMenuItem::with_id(app, id, mode_menu_label(m), true, false, None::<&str>)?));
     }
     let sep2 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Oberfläche beenden (Schutz bleibt aktiv)", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", tray_quit_text(), true, None::<&str>)?;
     let mut refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = vec![&open, &prompts, &quiet, &sep1];
     for (_, i) in &items {
         refs.push(i);
@@ -327,7 +382,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<Tray> {
             }
         })
         .build(app)?;
-    Ok(Tray { icon, items, quiet })
+    Ok(Tray { icon, items, quiet, open, prompts, quit })
 }
 
 /// Was das Infobereich-Symbol gerade zeigt – nur bei Änderungen neu setzen (Symbol neu zeichnen kostet GDI-Arbeit).
@@ -378,11 +433,13 @@ fn poll(app: &AppHandle) {
             let quiet_now = manual || fullscreen;
 
             let mut tip = format!("Torwacht – {}", s.mode.label());
-            if s.pending > 0 {
-                tip.push_str(&format!("\n{} offene Nachfrage(n)", s.pending));
+            if s.pending == 1 {
+                tip.push_str(t("\n1 offene Nachfrage", "\n1 open prompt"));
+            } else if s.pending > 1 {
+                tip.push_str(&tx!("\n{} offene Nachfragen", "\n{} open prompts", s.pending));
             }
             if quiet_now {
-                tip.push_str("\nSpielmodus: Nachfragen werden gesammelt");
+                tip.push_str(t("\nSpielmodus: Nachfragen werden gesammelt", "\nGame mode: prompts are held back"));
             }
             update_tray(app, TrayShown { mode: Some(s.mode), pending: s.pending > 0, tip, quiet_manual: manual });
 
@@ -467,12 +524,12 @@ fn poll(app: &AppHandle) {
             if let Some((p, n)) = summary {
                 let mut parts = Vec::new();
                 if p > 0 {
-                    parts.push(if p == 1 { "1 Nachfrage wartet".to_string() } else { format!("{p} Nachfragen warten") });
+                    parts.push(if p == 1 { t("1 Nachfrage wartet", "1 prompt is waiting").to_string() } else { tx!("{p} Nachfragen warten", "{p} prompts are waiting") });
                 }
                 if n > 0 {
-                    parts.push(if n == 1 { "1 Warnung kam dazu".to_string() } else { format!("{n} Warnungen kamen dazu") });
+                    parts.push(if n == 1 { t("1 Warnung kam dazu", "1 new warning").to_string() } else { tx!("{n} Warnungen kamen dazu", "{n} new warnings") });
                 }
-                let _ = app.notification().builder().title("Spielmodus beendet").body(parts.join(", ")).show();
+                let _ = app.notification().builder().title(t("Spielmodus beendet", "Game mode ended")).body(parts.join(", ")).show();
             }
             // Hinweise des Dienstes
             let since = LAST_NOTICE.load(Ordering::Relaxed);
@@ -557,9 +614,10 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_main(app, None)))
         .plugin(tauri_plugin_notification::init())
         .manage(Mutex::new(None::<Tray>))
-        .invoke_handler(tauri::generate_handler![call, app_icon, show_main, open_prompts, hide_prompt, export_file, import_file, pick_program, quiet_state, set_quiet, reveal, quit])
+        .invoke_handler(tauri::generate_handler![call, app_icon, show_main, open_prompts, hide_prompt, export_file, import_file, pick_program, quiet_state, set_quiet, reveal, quit, set_language])
         .setup(move |app| {
             let handle = app.handle().clone();
+            language_from_service();
             let tray = build_tray(&handle)?;
             *app.state::<Mutex<Option<Tray>>>().lock().unwrap() = Some(tray);
             if !tray_only {

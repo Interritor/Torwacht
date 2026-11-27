@@ -24,6 +24,7 @@
     learnMinutes: 15, resolveHosts: true, autoSnapshots: true, logLimit: 20000, suspicion: true, blockDangerous: true,
     quietFullscreen: true, blocklists: true, blocklistSources: ["spamhaus", "feodo"], blocklistUrls: [],
     behavior: true, uploadAlertMb: 250, behaviorIgnore: ["C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe"], geo: true,
+    language: "auto",
   };
   const status = {
     version: "0.1.0", mode: "ask", modeFromProfile: null, learnUntil: null, firewallEnabled: true, auditEnabled: true,

@@ -23,7 +23,7 @@ fn netsh(args: &[&str]) -> Result<(), String> {
         Ok(())
     } else {
         let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Err(if text.is_empty() { "netsh meldet einen Fehler".into() } else { text })
+        Err(if text.is_empty() { torwacht_core::l10n::t("netsh meldet einen Fehler", "netsh reported an error").into() } else { text })
     }
 }
 
@@ -53,18 +53,18 @@ pub fn create(label: &str, automatic: bool, rules: usize) -> Result<Snapshot, St
 
 pub fn restore(id: &str) -> Result<(), String> {
     if !valid_id(id) {
-        return Err("Ungültiger Schnappschuss".into());
+        return Err(torwacht_core::l10n::t("Ungültiger Schnappschuss", "Invalid snapshot").into());
     }
     let file = dir().join(format!("{id}.wfw"));
     if !file.is_file() {
-        return Err("Schnappschuss nicht gefunden".into());
+        return Err(torwacht_core::l10n::t("Schnappschuss nicht gefunden", "Snapshot not found").into());
     }
     netsh(&["advfirewall", "import", &file.to_string_lossy()])
 }
 
 pub fn delete(id: &str) -> Result<(), String> {
     if !valid_id(id) {
-        return Err("Ungültiger Schnappschuss".into());
+        return Err(torwacht_core::l10n::t("Ungültiger Schnappschuss", "Invalid snapshot").into());
     }
     let _ = std::fs::remove_file(dir().join(format!("{id}.wfw")));
     let _ = std::fs::remove_file(dir().join(format!("{id}.json")));

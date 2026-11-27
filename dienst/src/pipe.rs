@@ -102,7 +102,7 @@ fn client(engine: &Engine, h: HANDLE) {
     let line = data.split(|b| *b == b'\n').next().unwrap_or(&[]);
     let resp = match serde_json::from_slice::<Request>(line) {
         Ok(req) => engine.handle(req),
-        Err(e) => Response::err(format!("Unbekannte Anfrage: {e}")),
+        Err(e) => Response::err(torwacht_core::tx!("Unbekannte Anfrage: {e}", "Unknown request: {e}")),
     };
     let out = ipc::encode(&resp);
     let mut off = 0;

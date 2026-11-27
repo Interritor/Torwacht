@@ -81,12 +81,13 @@ function icon(name, cls = "") {
   return `<svg viewBox="0 0 24 24" class="${cls}">${ICONS[name] || ""}</svg>`;
 }
 
+const modeEntry = (label, color, text) => ({ get label() { return L(label); }, color, get text() { return L(text); } });
 const MODE_INFO = {
-  ask: { label: "Nachfragen", color: "var(--mode-ask)", text: "Unbekannte Programme werden blockiert und Torwacht fragt nach, ob sie ins Netz dürfen." },
-  allowMost: { label: "Vieles erlauben", color: "var(--mode-allowMost)", text: "Ausgehend ist alles erlaubt, nur deine Block-Regeln greifen. Bequem, aber weniger Kontrolle." },
-  learn: { label: "Lernmodus", color: "var(--mode-learn)", text: "Alles ist erlaubt, und jedes Programm mit Verbindungen bekommt automatisch eine Freigabe. Ideal für die Einrichtung." },
-  lockdown: { label: "Alles blockieren", color: "var(--mode-lockdown)", text: "Not-Aus: Der gesamte Verkehr ist gesperrt, ein- wie ausgehend – unabhängig von allen Regeln." },
-  off: { label: "Aus", color: "var(--mode-off)", text: "Torwacht greift nicht ein: Windows-Standard, ausgehend erlaubt, keine Nachfragen und keine Wächter-Meldungen." },
+  ask: modeEntry("Nachfragen", "var(--mode-ask)", "Unbekannte Programme werden blockiert und Torwacht fragt nach, ob sie ins Netz dürfen."),
+  allowMost: modeEntry("Vieles erlauben", "var(--mode-allowMost)", "Ausgehend ist alles erlaubt, nur deine Block-Regeln greifen. Bequem, aber weniger Kontrolle."),
+  learn: modeEntry("Lernmodus", "var(--mode-learn)", "Alles ist erlaubt, und jedes Programm mit Verbindungen bekommt automatisch eine Freigabe. Ideal für die Einrichtung."),
+  lockdown: modeEntry("Alles blockieren", "var(--mode-lockdown)", "Not-Aus: Der gesamte Verkehr ist gesperrt, ein- wie ausgehend – unabhängig von allen Regeln."),
+  off: modeEntry("Aus", "var(--mode-off)", "Torwacht greift nicht ein: Windows-Standard, ausgehend erlaubt, keine Nachfragen und keine Wächter-Meldungen."),
 };
 
 function fmtBytes(n, perSec = false) {
@@ -94,7 +95,7 @@ function fmtBytes(n, perSec = false) {
   let i = 0;
   n = Number(n) || 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1).replace(".", ",")} ${u[i]}`;
+  return `${n >= 100 || i === 0 ? Math.round(n) : dec(n, 1)} ${u[i]}`;
 }
 
 function fmtTime(ms) {
@@ -102,20 +103,20 @@ function fmtTime(ms) {
   const d = new Date(ms);
   const today = new Date();
   const same = d.toDateString() === today.toDateString();
-  const t = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return same ? t : `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${t.slice(0, 5)}`;
+  const t = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return same ? t : `${d.toLocaleDateString(locale(), { day: "2-digit", month: "2-digit" })} ${t.slice(0, 5)}`;
 }
 
 function fmtDate(ms) {
-  return new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function fmtRelative(sec) {
   const d = sec - Date.now() / 1000;
-  if (d <= 0) return "abgelaufen";
-  if (d < 90) return `noch ${Math.round(d)} s`;
-  if (d < 5400) return `noch ${Math.round(d / 60)} min`;
-  return `noch ${(d / 3600).toFixed(1).replace(".", ",")} h`;
+  if (d <= 0) return L("abgelaufen");
+  if (d < 90) return L("noch {v} s", { v: Math.round(d) });
+  if (d < 5400) return L("noch {v} min", { v: Math.round(d / 60) });
+  return L("noch {v} h", { v: dec(d / 3600, 1) });
 }
 
 function fileName(p) {
@@ -123,7 +124,7 @@ function fileName(p) {
 }
 
 function protoLabel(p) {
-  if (p == null || p === "any") return "Alle";
+  if (p == null || p === "any") return L("Alle");
   if (typeof p === "object" && "other" in p) return `Prot. ${p.other}`;
   return { tcp: "TCP", udp: "UDP", icmp4: "ICMPv4", icmp6: "ICMPv6" }[p] || String(p);
 }
@@ -186,14 +187,37 @@ function toast(title, text = "", kind = "info") {
 }
 
 function errText(e) {
-  return String(e?.message || e || "Unbekannter Fehler").replace(/^offline:/, "");
+  return String(e?.message || e || L("Unbekannter Fehler")).replace(/^offline:/, "");
 }
 
-/** Ländername auf Deutsch („DE“ → „Deutschland“). */
-const regionNames = (() => { try { return new Intl.DisplayNames(["de"], { type: "region" }); } catch { return null; } })();
+/** Ländername in der Sprache der Oberfläche („DE“ → „Deutschland“ / „Germany“). */
+const regionNames = {};
 function countryName(cc) {
   if (!cc) return "";
-  try { return regionNames?.of(cc) || cc; } catch { return cc; }
+  const lang = I18N.lang;
+  try {
+    regionNames[lang] ??= new Intl.DisplayNames([lang], { type: "region" });
+    return regionNames[lang].of(cc) || cc;
+  } catch { return cc; }
+}
+
+/** Verdachts-Hinweise in der Sprache der Oberfläche. Der Dienst liefert neben den deutschen Texten (`reasons`)
+ *  die Merkmale (`flags`); daraus entsteht der Text hier neu. Unbekanntes fällt auf den Text des Dienstes zurück. */
+function susReasons(sus) {
+  if (!sus) return [];
+  const flags = sus.flags || [];
+  if (!flags.length) return sus.reasons || [];
+  return flags.map((f, i) => {
+    switch (f.kind) {
+      case "masquerade": return L("Trägt den Namen des Windows-Programms {name}, liegt aber nicht in {expected} – typische Tarnung von Schadsoftware.", f);
+      case "lookalike": return L("Der Name ähnelt dem Windows-Programm {like} zum Verwechseln.", f);
+      case "lolbin": return L("{name} ist ein Windows-Werkzeug, das Angreifer oft missbrauchen, um Schadcode aus dem Internet nachzuladen.", f);
+      case "unsignedUserDir": return L("Nicht signiert und gestartet aus „{place}“ – dort landen Downloads und Schadsoftware gleichermaßen.", { place: L(f.place) });
+      case "unsignedSystemFile": return L("Liegt im Windows-Ordner, hat aber keine gültige Signatur.");
+      case "badSignature": return L("Die Signatur von „{signer}“ ist ungültig – die Datei wurde womöglich verändert.", f);
+      default: return (sus.reasons || [])[i] || "";
+    }
+  }).filter(Boolean);
 }
 
 /** Kleines Länderkürzel mit Namen als Tooltip. */

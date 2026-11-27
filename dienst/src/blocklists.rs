@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use torwacht_core::blocklist::{self, SOURCES};
 use torwacht_core::model::{BlocklistInfo, Settings};
+use torwacht_core::l10n::t;
+use torwacht_core::tx;
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
 
@@ -36,14 +38,14 @@ pub fn wanted(s: &Settings) -> Vec<(Wanted, bool)> {
         .iter()
         .map(|src| {
             (
-                Wanted { id: src.id.into(), name: src.name.into(), about: src.about.into(), urls: src.urls.iter().map(|u| u.to_string()).collect(), custom: false },
+                Wanted { id: src.id.into(), name: src.name.into(), about: t(src.about, src.about_en).into(), urls: src.urls.iter().map(|u| u.to_string()).collect(), custom: false },
                 s.blocklist_sources.iter().any(|x| x == src.id),
             )
         })
         .collect();
     for url in s.blocklist_urls.iter().map(|u| u.trim()).filter(|u| !u.is_empty()) {
         out.push((
-            Wanted { id: blocklist::custom_id(url), name: blocklist::custom_name(url), about: "Eigene Liste".into(), urls: vec![url.to_string()], custom: true },
+            Wanted { id: blocklist::custom_id(url), name: blocklist::custom_name(url), about: t("Eigene Liste", "Custom list").into(), urls: vec![url.to_string()], custom: true },
             true,
         ));
     }
@@ -153,15 +155,15 @@ fn last_error(what: &str) -> String {
     let e = windows::core::Error::from_thread();
     let code = e.code().0 as u32 & 0xFFFF;
     let hint = match code {
-        12002 => "Zeitüberschreitung",
-        12007 => "Name nicht auflösbar",
-        12029 => "Verbindung fehlgeschlagen (blockiert oder offline?)",
-        12030 => "Verbindung abgebrochen",
-        12175 | 12045 | 12057 => "Zertifikat ungültig",
+        12002 => t("Zeitüberschreitung", "Timeout"),
+        12007 => t("Name nicht auflösbar", "Name could not be resolved"),
+        12029 => t("Verbindung fehlgeschlagen (blockiert oder offline?)", "Connection failed (blocked or offline?)"),
+        12030 => t("Verbindung abgebrochen", "Connection aborted"),
+        12175 | 12045 | 12057 => t("Zertifikat ungültig", "Invalid certificate"),
         _ => "",
     };
     if hint.is_empty() {
-        format!("{what}: Fehler {code}")
+        tx!("{what}: Fehler {code}", "{what}: error {code}")
     } else {
         format!("{what}: {hint} ({code})")
     }
@@ -179,18 +181,18 @@ pub fn get_bytes(url: &str, max: usize) -> Result<Vec<u8>, String> {
     } else if let Some(r) = url.strip_prefix("http://") {
         (false, r)
     } else {
-        return Err("Nur http:// und https:// werden unterstützt".into());
+        return Err(t("Nur http:// und https:// werden unterstützt", "Only http:// and https:// are supported").into());
     };
     let (hostport, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
     let (host, port) = match hostport.rsplit_once(':') {
-        Some((h, p)) if !hostport.starts_with('[') => (h, p.parse::<u16>().map_err(|_| "Ungültiger Port in der URL")?),
+        Some((h, p)) if !hostport.starts_with('[') => (h, p.parse::<u16>().map_err(|_| t("Ungültiger Port in der URL", "Invalid port in the URL"))?),
         _ => (hostport, if secure { 443 } else { 80 }),
     };
     if host.is_empty() {
-        return Err("URL ohne Rechnernamen".into());
+        return Err(t("URL ohne Rechnernamen", "URL without host name").into());
     }
     unsafe {
         let agent = HSTRING::from(format!("Torwacht/{}", env!("CARGO_PKG_VERSION")));
@@ -201,15 +203,15 @@ pub fn get_bytes(url: &str, max: usize) -> Result<Vec<u8>, String> {
         let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 20_000, 30_000);
         let conn = H(WinHttpConnect(session.0, &HSTRING::from(host), port, 0));
         if conn.0.is_null() {
-            return Err(last_error("Verbinden"));
+            return Err(last_error(t("Verbinden", "Connect")));
         }
         let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
         let req = H(WinHttpOpenRequest(conn.0, &HSTRING::from("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags));
         if req.0.is_null() {
-            return Err(last_error("Anfrage"));
+            return Err(last_error(t("Anfrage", "Request")));
         }
-        WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(|_| last_error("Senden"))?;
-        WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|_| last_error("Antwort"))?;
+        WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(|_| last_error(t("Senden", "Send")))?;
+        WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(|_| last_error(t("Antwort", "Response")))?;
         let mut status = 0u32;
         let mut len = 4u32;
         let mut index = 0u32;
@@ -221,21 +223,21 @@ pub fn get_bytes(url: &str, max: usize) -> Result<Vec<u8>, String> {
             &mut len,
             &mut index,
         )
-        .map_err(|_| last_error("Antwort"))?;
+        .map_err(|_| last_error(t("Antwort", "Response")))?;
         if status != 200 {
-            return Err(format!("Server antwortet mit {status}"));
+            return Err(tx!("Server antwortet mit {status}", "Server responded with {status}"));
         }
         let mut body: Vec<u8> = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             let mut read = 0u32;
-            WinHttpReadData(req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut read).map_err(|_| last_error("Lesen"))?;
+            WinHttpReadData(req.0, buf.as_mut_ptr() as _, buf.len() as u32, &mut read).map_err(|_| last_error(t("Lesen", "Read")))?;
             if read == 0 {
                 break;
             }
             body.extend_from_slice(&buf[..read as usize]);
             if body.len() > max {
-                return Err(format!("Datei ist zu groß (über {} MB)", max / (1024 * 1024)));
+                return Err(tx!("Datei ist zu groß (über {} MB)", "File is too large (over {} MB)", max / (1024 * 1024)));
             }
         }
         Ok(body)

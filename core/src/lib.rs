@@ -9,6 +9,7 @@ pub mod cleanup;
 pub mod dns;
 pub mod events;
 pub mod ipc;
+pub mod l10n;
 pub mod model;
 pub mod netprofile;
 pub mod paths;

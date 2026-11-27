@@ -98,7 +98,7 @@ pub fn download(now_s: i64) -> Result<(GeoDb, String), String> {
             Ok(gz) => {
                 let db = GeoDb::parse_csv(BufReader::new(GzDecoder::new(&gz[..])));
                 if db.len() < 1000 {
-                    return Err(format!("Länder-Datenbank {month} unvollständig ({} Einträge)", db.len()));
+                    return Err(torwacht_core::tx!("Länder-Datenbank {month} unvollständig ({} Einträge)", "Country database {month} incomplete ({} entries)", db.len()));
                 }
                 save_cached(&db);
                 return Ok((db, month));
