@@ -27,3 +27,22 @@ Wichtig
 
 Entfernen
   deinstall.ps1 im Ordner C:\Program Files\Torwacht (fragt, wie die Firewall danach aussehen soll).
+
+
+English
+=======
+
+Install
+  Right-click install.ps1 → "Run with PowerShell" (asks for administrator rights)
+  or:  powershell -ExecutionPolicy Bypass -File install.ps1
+
+First steps
+  1. Torwacht starts in "Allow most" mode – nothing that worked before gets blocked.
+  2. In the overview, click "Start learning mode" and use your PC normally for a while.
+     Torwacht creates an allow rule for every program that connects.
+  3. When it ends (15 minutes by default), Torwacht switches to "Ask": new programs are blocked
+     and a prompt appears in the bottom right corner.
+
+The interface follows the Windows display language; change it under Settings → Language.
+Protection runs in the "Torwacht" service, even when the window is closed. Data is stored in
+C:\ProgramData\Torwacht. To uninstall, run deinstall.ps1 in C:\Program Files\Torwacht.

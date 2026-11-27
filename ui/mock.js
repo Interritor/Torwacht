@@ -27,7 +27,7 @@
     language: "auto",
   };
   const status = {
-    version: "0.1.0", mode: "ask", modeFromProfile: null, learnUntil: null, firewallEnabled: true, auditEnabled: true,
+    version: "0.2.0", mode: "ask", modeFromProfile: null, learnUntil: null, firewallEnabled: true, auditEnabled: true,
     networks: [{ name: "Heimnetz", category: "private" }], pending: 2, openChanges: 2, rulesTotal: 0, rulesTorwacht: 0,
     blockedToday: 1287, logSeq: seq, noticeSeq, legacyRunning: true, problems: [],
     quietFullscreen: true, blocklistEntries: 1540, blocklistHitsToday: 3, findingsOpen: 2,
