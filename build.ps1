@@ -12,9 +12,17 @@ if ($code) { throw 'Tests fehlgeschlagen' }
 
 Write-Host '2/3  Dienst und Oberfläche (Rust, Release) …'
 Push-Location $root
-cargo build --release -p torwacht-dienst -p torwacht
-$code = $LASTEXITCODE
-Pop-Location
+# Rust bettet Quellpfade ein (z. B. für Fehlermeldungen) – Benutzerordner und Projektpfad durch neutrale Namen
+# ersetzen, damit die EXE-Dateien keinen Benutzernamen verraten. Als „encoded“ übergeben, weil Pfade Leerzeichen
+# enthalten können.
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=~", "--remap-path-prefix=$root=torwacht") -join [char]0x1f
+try {
+    cargo build --release -p torwacht-dienst -p torwacht
+    $code = $LASTEXITCODE
+} finally {
+    Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
+    Pop-Location
+}
 if ($code) { throw 'Rust-Build fehlgeschlagen' }
 
 Write-Host '3/3  dist\Torwacht zusammenstellen …'
