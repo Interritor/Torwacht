@@ -3,6 +3,7 @@ name = "torwacht-dienst"
 description = "Torwacht-Dienst: verwaltet die Windows-Firewall, wertet blockierte Verbindungen aus, Regel-Wächter, Datenraten"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "torwacht-dienst"

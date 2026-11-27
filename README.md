@@ -80,3 +80,8 @@ cargo run -p torwacht -- --ohne-rechte            # Oberfläche ohne Adminrechte
 
 Die Oberfläche lässt sich auch im Browser mit Testdaten entwickeln: `ui/index.html` bzw. `ui/prompt.html` über einen
 lokalen Webserver öffnen, `index.html#rules` springt direkt auf eine Seite.
+
+## Lizenz
+
+MIT – siehe [LICENSE](LICENSE). Länderdaten: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0), werden zur Laufzeit
+geladen und sind nicht Teil dieses Repositorys.
