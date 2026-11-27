@@ -1,0 +1,50 @@
+﻿[package]
+name = "torwacht-dienst"
+description = "Torwacht-Dienst: verwaltet die Windows-Firewall, wertet blockierte Verbindungen aus, Regel-Wächter, Datenraten"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "torwacht-dienst"
+path = "src/main.rs"
+
+[dependencies]
+torwacht-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+flate2 = "1"
+windows-service = "0.8"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_Dns",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_WindowsFirewall",
+  "Win32_Networking_NetworkListManager",
+  "Win32_Networking_WinHttp",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Authentication_Identity",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Security_Cryptography_Catalog",
+  "Win32_Security_Cryptography_Sip",
+  "Win32_Security_WinTrust",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Diagnostics_Etw",
+  "Win32_System_Environment",
+  "Win32_System_EventLog",
+  "Win32_System_IO",
+  "Win32_System_Ole",
+  "Win32_System_Pipes",
+  "Win32_System_Services",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_Time",
+  "Win32_System_Variant",
+  "Win32_UI_Shell",
+]

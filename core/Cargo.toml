@@ -1,0 +1,9 @@
+[package]
+name = "torwacht-core"
+description = "Torwacht – Datenmodell, Pipe-Protokoll und reine Logik (ohne Windows-Aufrufe, voll testbar)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,29 @@
+Torwacht – moderne Firewall-Steuerung für Windows
+=================================================
+
+Installieren
+  Rechtsklick auf install.ps1 → „Mit PowerShell ausführen“ (fragt nach Administratorrechten)
+  oder:  powershell -ExecutionPolicy Bypass -File install.ps1
+
+Erste Schritte
+  1. Torwacht startet im Modus „Vieles erlauben“ – es wird nichts gesperrt, was vorher ging.
+  2. In der Übersicht „Lernmodus starten“ und eine Weile normal arbeiten (Browser, Launcher, Spiele).
+     Torwacht legt für jedes Programm mit Verbindungen eine Freigabe an.
+  3. Nach Ablauf (Standard 15 Minuten) schaltet Torwacht auf „Nachfragen“: Neue Programme werden
+     blockiert, unten rechts erscheint eine Nachfrage.
+  4. Läuft Windows10FirewallControl noch, danach das alte Tool deinstallieren.
+
+Modi
+  Nachfragen        Ausgehend gesperrt, Nachfrage bei unbekannten Programmen
+  Vieles erlauben   Ausgehend erlaubt, nur Block-Regeln greifen
+  Lernmodus         Alles erlaubt, Freigaben werden automatisch angelegt
+  Alles blockieren  Not-Aus – auch über das Infobereich-Symbol erreichbar
+  Aus               Torwacht greift nicht ein
+
+Wichtig
+  - Der Schutz läuft im Dienst „Torwacht“ – auch wenn das Fenster geschlossen ist.
+  - Torwacht nutzt die Windows-Firewall. Ist sie ausgeschaltet, wirkt keine Regel.
+  - Daten liegen unter C:\ProgramData\Torwacht (Einstellungen, Protokoll, Schnappschüsse, dienst.log).
+
+Entfernen
+  deinstall.ps1 im Ordner C:\Program Files\Torwacht (fragt, wie die Firewall danach aussehen soll).
