@@ -32,23 +32,30 @@
     blockedToday: 1287, logSeq: seq, noticeSeq, legacyRunning: true, problems: [],
     quietFullscreen: true, blocklistEntries: 1540, blocklistHitsToday: 3, findingsOpen: 2,
   };
+  // Verdachts-Bewertung wie vom Dienst (Merkmale + deutsche Texte)
+  const susOf = (p) => /discord/i.test(p)
+    ? { level: "warn", flags: [{ kind: "badSignature", signer: "Discord Inc." }], reasons: ["Die Signatur von „Discord Inc.“ ist ungültig – die Datei wurde womöglich verändert."] }
+    : /setup_helper/i.test(p)
+      ? { level: "warn", flags: [{ kind: "unsignedUserDir", place: "Downloads" }], reasons: ["Nicht signiert und gestartet aus „Downloads“ – dort landen Downloads und Schadsoftware gleichermaßen."] }
+      : { level: "none", flags: [], reasons: [] };
   let rid = 0;
   const rule = (o) => ({
     id: (++rid).toString(16).padStart(16, "0"), name: "", display: "", twId: null, description: "", group: "", groupDisplay: "", app: null, service: null, package: null,
     direction: "out", action: "allow", enabled: true, protocol: "any", localPorts: "", remotePorts: "", remoteAddresses: "", profiles: 2147483647,
-    owner: "other", expires: null, ...o, display: o.display || o.name,
+    owner: "other", expires: null, created: null, ...o, display: o.display || o.name,
   });
-  const tw = (o) => rule({ group: "Torwacht", groupDisplay: "Torwacht", owner: "torwacht", twId: rid + 1, ...o });
+  // Anlege-Zeit: frühere Regeln älter (je 2 Tage), sofern nicht angegeben
+  const tw = (o) => rule({ group: "Torwacht", groupDisplay: "Torwacht", owner: "torwacht", twId: rid + 1, created: Math.round(now() / 1000) - (12 - rid) * 2 * 86400, ...o });
   const rules = [
     tw({ name: "Mozilla Firefox – Erlauben (ausgehend)", app: P.ff }),
     tw({ name: "Steam – Erlauben (ausgehend)", app: P.steam }),
     tw({ name: "Visual Studio Code – Erlauben (ausgehend)", app: P.code }),
-    tw({ name: "Discord – Erlauben Port 443 (ausgehend)", app: P.discord, protocol: "tcp", remotePorts: "443" }),
+    tw({ name: "Discord – Erlauben Port 443 (ausgehend)", app: P.discord, protocol: "tcp", remotePorts: "443", created: Math.round(now() / 1000) - 2 * 3600 }),
     tw({ name: "Anno 117 – Erlauben (ausgehend)", app: P.game, expires: Math.round(now() / 1000) + 2400 }),
     tw({ name: "setup_helper.exe – Blockieren (ausgehend)", app: P.setup, action: "block" }),
     tw({ name: "Hostprozess für Windows-Dienste (wuauserv) – Erlauben (ausgehend)", app: P.svc, service: "wuauserv" }),
     tw({ name: "Microsoft Edge – Erlauben (ausgehend)", app: P.edge, enabled: false }),
-    tw({ name: "Torwacht – Schad-Server sperren (ausgehend, Teil 1/2)", action: "block", remoteAddresses: "1.10.16.0/20,1.19.0.0/16,1.32.128.0/18", twId: 1000000000 }),
+    tw({ name: "Torwacht – Schad-Server sperren (ausgehend, Teil 1/2)", action: "block", remoteAddresses: "1.10.16.0/20,1.19.0.0/16,1.32.128.0/18", twId: 1000000000, created: null }),
     rule({ name: "Steam", app: P.steam, direction: "in", protocol: "udp", owner: "other" }),
     rule({ name: "Steam", app: P.steam, direction: "in", protocol: "tcp", owner: "other" }),
     rule({ name: "Fabledom", app: "D:\\Spiele\\Fabledom\\Fabledom.exe", direction: "in", owner: "other" }),
@@ -185,13 +192,13 @@
         case "settings": return delay(settings);
         case "saveSettings": Object.assign(settings, req.settings, { mode: settings.mode }); return delay(settings);
         case "rules": return delay(rules, 200);
-        case "addRule": rules.unshift(tw({ ...req.rule, display: req.rule.name, expires: req.rule.minutes == null ? null : req.rule.minutes === 0 ? 0 : Math.round(now() / 1000) + req.rule.minutes * 60 })); return delay(rid);
+        case "addRule": rules.unshift(tw({ ...req.rule, created: Math.round(now() / 1000), display: req.rule.name, expires: req.rule.minutes == null ? null : req.rule.minutes === 0 ? 0 : Math.round(now() / 1000) + req.rule.minutes * 60 })); return delay(rid);
         case "updateRule": { const i = rules.findIndex((r) => r.id === req.id); if (i < 0) return fail("Regel nicht gefunden"); rules[i] = { ...rules[i], ...req.rule, display: req.rule.name }; return delay(null); }
         case "setRuleEnabled": { const r = rules.find((r) => r.id === req.id); if (r) r.enabled = req.enabled; return delay(r); }
         case "deleteRules": { const n = rules.length; for (const id of req.ids) { const i = rules.findIndex((r) => r.id === id); if (i >= 0) rules.splice(i, 1); } return delay(n - rules.length); }
         case "prompts": return delay(prompts, 60);
         case "decide": { const i = prompts.findIndex((p) => p.id === req.id); if (i < 0) return fail("Diese Nachfrage gibt es nicht mehr."); const p = prompts.splice(i, 1)[0];
-          if (!req.decision.ignore) rules.unshift(tw({ name: `${p.app.title} – ${req.decision.action === "allow" ? "Erlauben" : "Blockieren"} (ausgehend)`, app: p.app.path, action: req.decision.action }));
+          if (!req.decision.ignore) rules.unshift(tw({ name: `${p.app.title} – ${req.decision.action === "allow" ? "Erlauben" : "Blockieren"} (ausgehend)`, app: p.app.path, action: req.decision.action, created: Math.round(now() / 1000) }));
           return delay(null); }
         case "log": return delay(withCc(log.filter((e) => e.seq > req.since && (!req.app || e.app.toLowerCase() === req.app.toLowerCase())).slice(0, req.limit)), 150);
         case "clearLog": log.length = 0; return delay(true);
@@ -200,8 +207,8 @@
         case "traffic":
           return delay(traffic.map((t) => { t.history.push(Math.random() * t.base * (Math.random() < 0.15 ? 4 : 1)); t.history.shift(); const cur = t.history[59];
             t.rxTotal += cur * 0.9; t.txTotal += cur * 0.1; return { app: t.app, rx: Math.round(cur * 0.9), tx: Math.round(cur * 0.1), rxTotal: Math.round(t.rxTotal), txTotal: Math.round(t.txTotal), history: t.history.map(Math.round) }; }), 40);
-        case "appInfo": return delay({ path: req.path, title: req.path.split("\\").pop(), signature: { valid: true, signer: "Beispiel GmbH", catalog: false }, exists: true, services: [],
-          suspicion: /discord/i.test(req.path) ? { level: "warn", reasons: ["Die Signatur von „Discord Inc.“ ist ungültig – die Datei wurde womöglich verändert."] } : { level: "none", reasons: [] } });
+        case "appInfo": return delay({ path: req.path, title: req.path.split("\\").pop(), signature: { valid: true, signer: "Beispiel GmbH", catalog: false }, exists: true, services: [], suspicion: susOf(req.path) });
+        case "suspicion": return delay(Object.fromEntries(req.paths.map((p) => [p, susOf(p)])), 300);
         case "defenderScan": return delay({ clean: true, threat: false, message: "Microsoft Defender hat keine Bedrohung gefunden." }, 1500);
         case "changes": return delay(changes);
         case "resolveChange": { const c = changes.find((c) => c.id === req.id); if (c) c.state = req.accept ? "accepted" : "reverted"; return delay(null); }

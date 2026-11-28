@@ -54,6 +54,8 @@ struct Persist {
     profile_override: Option<String>,
     /// Schon einmal eingerichtet (Überwachung, Erst-Schnappschuss).
     initialized: bool,
+    /// Anlege-Zeitpunkt eigener Regeln: Torwacht-Nummer → Unix-Sekunden.
+    created: HashMap<u64, i64>,
 }
 
 #[derive(Default)]
@@ -307,6 +309,30 @@ impl Engine {
         Ok(rules)
     }
 
+    /// Entstehungszeit eintragen: eigene Regeln aus `created`, fremde aus den Meldungen des Wächters.
+    fn with_created(&self, mut rules: Vec<Rule>) -> Vec<Rule> {
+        let mut p = self.persist.lock().unwrap();
+        let added: HashMap<&str, i64> = p
+            .changes
+            .iter()
+            .filter(|c| c.kind == ChangeKind::Added || c.kind == ChangeKind::Modified)
+            .filter_map(|c| c.after.as_ref().map(|r| (r.id.as_str(), c.time / 1000)))
+            .collect();
+        for r in rules.iter_mut() {
+            r.created = match r.tw_id {
+                Some(id) => p.created.get(&id).copied(),
+                None => added.get(r.id.as_str()).copied(),
+            };
+        }
+        drop(added);
+        // Einträge gelöschter Regeln vergessen
+        let live: HashSet<u64> = rules.iter().filter_map(|r| r.tw_id).collect();
+        if !live.is_empty() {
+            p.created.retain(|id, _| live.contains(id));
+        }
+        rules
+    }
+
     fn rules_cached(&self) -> Vec<Rule> {
         let r = self.rules.lock().unwrap().clone();
         if r.is_empty() {
@@ -341,6 +367,7 @@ impl Engine {
             Firewall::open()?.add(n, id)?;
         }
         let mut p = self.persist.lock().unwrap();
+        p.created.insert(id, win::now_s());
         match n.minutes {
             Some(0) => {
                 p.expiry.insert(id, Expiry { at: 0, boot: Some(win::boot_id()) });
@@ -1856,7 +1883,12 @@ impl Engine {
         let old = rules.iter().find(|r| r.id == id).cloned().ok_or(t("Regel nicht gefunden – wurde sie inzwischen geändert?", "Rule not found – has it been changed in the meantime?"))?;
         if old.is_torwacht() {
             self.remove_rules(&[old.id.clone()])?;
-            self.add_rule(n)?;
+            let id = self.add_rule(n)?;
+            // Bearbeiten legt die Regel neu an – Entstehungszeit beibehalten
+            let mut p = self.persist.lock().unwrap();
+            if let Some(t) = old.tw_id.and_then(|o| p.created.get(&o).copied()) {
+                p.created.insert(id, t);
+            }
         } else {
             let updated = Rule {
                 name: n.name.clone(),
@@ -1968,7 +2000,13 @@ impl Engine {
                 }
                 Response::ok(self.settings.lock().unwrap().clone())
             }
-            Request::Rules => r(self.refresh_rules()),
+            Request::Rules => r(self.refresh_rules().map(|rules| self.with_created(rules))),
+            Request::Suspicion { paths } => {
+                // Höchstens 50 auf einmal: Die Signaturprüfung kostet je Datei einige Millisekunden.
+                let out: HashMap<String, torwacht_core::suspicion::Assessment> =
+                    paths.into_iter().take(50).map(|p| (p.clone(), apps::info(&p).suspicion)).collect();
+                Response::ok(out)
+            }
             Request::AddRule { rule } => {
                 let res = self.add_rule(&rule);
                 if let (Ok(_), Some(app)) = (&res, rule.app.as_deref()) {

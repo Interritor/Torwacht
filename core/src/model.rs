@@ -160,6 +160,10 @@ pub struct Rule {
     pub owner: Owner,
     /// Ablaufzeitpunkt (Unix-Sekunden) bei befristeten Torwacht-Regeln; `Some(0)` = bis zum Neustart.
     pub expires: Option<i64>,
+    /// Wann die Regel entstanden ist (Unix-Sekunden), soweit Torwacht es weiß: eigene Regeln ab Version 0.3,
+    /// fremde Regeln, die der Wächter als neu gemeldet hat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created: Option<i64>,
 }
 
 impl Rule {

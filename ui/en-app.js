@@ -517,4 +517,23 @@ addEn({
   "öffnen": "open",
   "Nichts gefunden": "Nothing found",
   "lädt Programme und Regeln …": "loading programs and rules …",
+
+  // Zuletzt angelegte Regeln, Verdachts-Markierung in den Regeln
+  "Zuletzt angelegte Regeln": "Recently created rules",
+  "Alle, neueste zuerst": "All, newest first",
+  "Torwacht hat noch keine Regeln angelegt": "Torwacht hasn't created any rules yet",
+  "Neu": "New",
+  "Bearbeiten": "Edit",
+  "ausgeschaltet": "disabled",
+  "Programme mit Verdachts-Hinweisen – wie im Nachfrage-Fenster": "Programs with suspicion hints – as in the prompt window",
+  "Nur verdächtige Programme": "Suspicious programs only",
+  "Sortierung": "Sort order",
+  "A–Z": "A–Z",
+  "Neueste zuerst": "Newest first",
+  "Programme werden geprüft …": "Checking programs …",
+  "Keine Regeln für verdächtige Programme": "No rules for suspicious programs",
+  "angelegt {date}": "created {date}",
+  "Regeln, neueste zuerst": "Rules, newest first",
+  "Regeln verdächtiger Programme": "Rules of suspicious programs",
+  "Nur Programme mit Verdachts-Hinweisen": "Only programs with suspicion hints",
 });

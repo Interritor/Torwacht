@@ -36,6 +36,8 @@ pub enum Request {
     Connections,
     Traffic,
     AppInfo { path: String },
+    /// Verdachts-Bewertung für mehrere Programme auf einmal (Regel-Liste, Übersicht).
+    Suspicion { paths: Vec<String> },
 
     Changes,
     ResolveChange { id: u64, accept: bool },
@@ -89,6 +91,7 @@ impl Request {
                 | Request::Connections
                 | Request::Traffic
                 | Request::AppInfo { .. }
+                | Request::Suspicion { .. }
                 | Request::Changes
                 | Request::Cleanup
                 | Request::Snapshots

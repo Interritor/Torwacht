@@ -7,7 +7,7 @@ const S = {
   page: "overview",
   timers: [],
   openGroups: new Set(),
-  ruleFilter: { owner: "mine", dir: "all", action: "all", q: "", showDisabled: true, group: true },
+  ruleFilter: { owner: "mine", dir: "all", action: "all", q: "", showDisabled: true, group: true, sort: "name", suspicious: false },
   logFilter: { q: "", dir: "all", verdict: "all" },
   connFilter: { q: "", listening: false },
   selected: new Set(),
@@ -211,11 +211,57 @@ async function pageOverview(c) {
     <div class="grid cols-2" style="margin-top:16px">
       <div class="card"><h2>${L("Datenrate jetzt")}<span class="grow"></span><button class="btn ghost small" data-go="live">${L("Alle Verbindungen")} ${icon("chev")}</button></h2><div class="list" id="ovTraffic"><div class="empty">${L("Wird gemessen …")}</div></div></div>
       <div class="card"><h2>${L("Zuletzt blockiert")}<span class="grow"></span><button class="btn ghost small" data-go="log">${L("Protokoll")} ${icon("chev")}</button></h2><div class="list" id="ovLog"><div class="empty">${L("Lädt …")}</div></div></div>
-    </div>`;
+    </div>
+    <div class="card" style="margin-top:16px"><h2>${L("Zuletzt angelegte Regeln")}<span class="grow"></span><button class="btn ghost small" id="ovRulesAll">${L("Alle, neueste zuerst")} ${icon("chev")}</button></h2><div class="list" id="ovRules"><div class="empty">${L("Lädt …")}</div></div></div>`;
   $$("[data-go]", c).forEach((b) => (b.onclick = () => go(b.dataset.go)));
+  $("#ovRulesAll").onclick = showNewestRules;
   updateOverview();
   loadOverviewLists();
+  loadOverviewRules();
   every(2000, loadOverviewLists);
+  every(30000, loadOverviewRules);
+}
+
+/** Regel-Liste mit den neuesten Regeln oben öffnen. */
+function showNewestRules() {
+  Object.assign(S.ruleFilter, { sort: "new", owner: "mine", q: "", suspicious: false });
+  localStorage.setItem("tw-rulefilter", JSON.stringify({ ...S.ruleFilter, q: "" }));
+  go("rules");
+}
+
+/** Reihenfolge „neueste zuerst“: Regeln mit bekanntem Anlege-Zeitpunkt, dann eigene nach Torwacht-Nummer, dann der Rest. */
+function newestRank(r) {
+  if (r.created) return [0, -r.created];
+  if (r.owner === "torwacht" && r.twId != null && !isBlocklistRule(r)) return [1, -r.twId];
+  return [2, 0];
+}
+function cmpNewest(a, b) {
+  const x = newestRank(a), y = newestRank(b);
+  return x[0] - y[0] || x[1] - y[1];
+}
+
+/** Angelegt in den letzten 24 Stunden? */
+function isNewRule(r) {
+  return r.created && Date.now() / 1000 - r.created < 86400;
+}
+
+async function loadOverviewRules() {
+  const box = $("#ovRules");
+  if (!box) return;
+  const rules = await api.call("rules").catch(() => null);
+  if (!rules || !$("#ovRules")) return;
+  const list = rules.filter((r) => r.owner === "torwacht" && r.twId && !isBlocklistRule(r)).sort(cmpNewest).slice(0, 6);
+  await ensureSuspicion(list.map((r) => r.app));
+  if (!$("#ovRules")) return;
+  box.innerHTML = list.length
+    ? list.map((r, i) => `<div class="list-item">${r.app ? appIcon(r.app) : `<span class="app-icon">${icon("globe")}</span>`}
+        <div class="grow" style="min-width:0"><div class="app-name ellipsis">${r.app ? progLink(r.app, esc(fileName(r.app))) : esc(r.display)}
+          <span class="pill ${r.action === "allow" ? "good" : "hot"}">${r.action === "allow" ? L("Erlauben") : L("Blockieren")}</span> ${suspicionPill(r.app)} ${isNewRule(r) ? `<span class="pill info">${L("Neu")}</span>` : ""} ${r.enabled ? "" : `<span class="pill">${L("ausgeschaltet")}</span>`}</div>
+          <div class="app-path ellipsis">${dirIcon(r.direction)} ${esc(ruleTarget(r))}${r.expires != null ? ` · ${r.expires === 0 ? L("bis zum Neustart") : fmtRelative(r.expires)}` : ""}</div></div>
+        <div class="faint mono" style="white-space:nowrap">${r.created ? fmtTime(r.created * 1000) : ""}</div>
+        <button class="btn small ghost" data-edit="${i}">${icon("edit")} ${L("Bearbeiten")}</button></div>`).join("")
+    : `<div class="empty">${icon("rules")}${L("Torwacht hat noch keine Regeln angelegt")}</div>`;
+  $$("[data-edit]", box).forEach((b) => (b.onclick = () => openRuleEditor(list[+b.dataset.edit])));
 }
 
 function updateOverview() {
@@ -384,13 +430,37 @@ async function loadLive() {
 
 /** Verdachts-Hinweis je Programm – wird pro Pfad nur einmal beim Dienst erfragt. */
 const suspicionCache = new Map();
+
+/** Verdachts-Bewertung für viele Programme in Paketen holen. Liefert true, wenn ein verdächtiges dabei war. */
+async function ensureSuspicion(paths) {
+  const todo = [...new Map(paths.filter((p) => /\\/.test(p || "")).map((p) => [p.toLowerCase(), p])).entries()].filter(([k]) => !suspicionCache.has(k));
+  todo.forEach(([k]) => suspicionCache.set(k, null));
+  let found = false;
+  for (let i = 0; i < todo.length; i += 50) {
+    const part = todo.slice(i, i + 50);
+    const res = await api.call("suspicion", { paths: part.map(([, p]) => p) }).catch(() => ({}));
+    for (const [k, p] of part) {
+      const v = res[p] || { level: "none" };
+      suspicionCache.set(k, v);
+      if (v.level !== "none") found = true;
+    }
+  }
+  return found;
+}
+
+/** Programm laut Verdachts-Hinweisen verdächtig? `undefined` = noch nicht geprüft. */
+function isSuspicious(path) {
+  if (!/\\/.test(path || "")) return false;
+  const v = suspicionCache.get(path.toLowerCase());
+  return !!v && v.level !== "none";
+}
+
 function suspicionPill(path) {
   if (!/\\/.test(path || "")) return "";
   const key = path.toLowerCase();
   const v = suspicionCache.get(key);
   if (v === undefined) {
-    suspicionCache.set(key, null);
-    api.call("appInfo", { path }).then((i) => suspicionCache.set(key, i.suspicion || { level: "none" })).catch(() => {});
+    ensureSuspicion([path]);
     return "";
   }
   if (!v || v.level === "none") return "";
@@ -504,6 +574,8 @@ async function pageRules(c) {
     <div class="toolbar" style="margin-top:-4px">
       <label class="row muted" style="font-size:13px"><span class="switch"><input type="checkbox" id="rlGroup" ${f.group ? "checked" : ""}><span class="track"></span></span> ${L("Nach Programm gruppieren")}</label>
       <label class="row muted" style="font-size:13px"><span class="switch"><input type="checkbox" id="rlDis" ${f.showDisabled ? "checked" : ""}><span class="track"></span></span> ${L("Ausgeschaltete Regeln zeigen")}</label>
+      <label class="row muted" style="font-size:13px" title="${L("Programme mit Verdachts-Hinweisen – wie im Nachfrage-Fenster")}"><span class="switch"><input type="checkbox" id="rlSus" ${f.suspicious ? "checked" : ""}><span class="track"></span></span> ${L("Nur verdächtige Programme")}</label>
+      <div class="seg" id="rlSort" title="${L("Sortierung")}">${seg([["name", L("A–Z")], ["new", L("Neueste zuerst")]], f.sort || "name")}</div>
       <span class="grow"></span><span class="faint" id="rlCount"></span>
     </div>
     <div class="table-wrap"><div class="table-scroll"><table>
@@ -517,6 +589,8 @@ async function pageRules(c) {
   segBind("rlOwner", "owner");
   segBind("rlDir", "dir");
   segBind("rlAction", "action");
+  segBind("rlSort", "sort");
+  $("#rlSus").onchange = (e) => { f.suspicious = e.target.checked; keep(); drawRules(); };
   $("#rlDis").onchange = (e) => { f.showDisabled = e.target.checked; keep(); drawRules(); };
   $("#rlGroup").onchange = (e) => { f.group = e.target.checked; keep(); drawRules(); };
   $("#rlNew").onclick = () => openRuleEditor(null, {});
@@ -528,6 +602,11 @@ async function pageRules(c) {
 async function loadRules() {
   S.rules = await api.call("rules");
   drawRules();
+  // Verdachts-Hinweise im Hintergrund nachladen, dann neu zeichnen
+  S.susChecking = true;
+  const found = await ensureSuspicion(S.rules.map((r) => r.app)).catch(() => false);
+  S.susChecking = false;
+  if ($("#rlBody") && (found || S.ruleFilter.suspicious)) drawRules();
 }
 
 /** Regeln der Blocklisten (und die Download-Freigabe des Dienstes) verwaltet Torwacht selbst. */
@@ -550,19 +629,30 @@ function drawRules() {
   const q = f.q.trim().toLowerCase();
   const ownerOk = (r) => f.owner === "all" || (f.owner === "mine" ? r.owner !== "system" : r.owner === f.owner);
   const all = (S.rules || []).filter((r) => ownerOk(r) && (f.dir === "all" || r.direction === f.dir) && (f.action === "all" || r.action === f.action) && (f.showDisabled || r.enabled)
+    && (!f.suspicious || isSuspicious(r.app))
     && (!q || [r.display, r.app, r.service, r.groupDisplay, r.remotePorts, r.localPorts, r.remoteAddresses, r.description].some((v) => String(v || "").toLowerCase().includes(q))));
   // Gruppe: Programm (Pfad), sonst Store-App, Dienst oder „alle Programme“
   const groupKey = (r) => (r.app ? "1" + normPath(r.app) : r.package ? "2" + r.package : r.service ? "3" + r.service.toLowerCase() : "4");
   const groupLabel = (r) => (r.app ? fileName(r.app) : r.package ? L("Store-App") : r.service ? L("Dienst {name}", { name: r.service }) : L("Alle Programme"));
-  if (f.group) {
-    all.sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), locale()) || groupKey(a).localeCompare(groupKey(b)) || (a.display || "").localeCompare(b.display || "", locale()));
+  const byName = (a, b) => (a.display || "").localeCompare(b.display || "", locale());
+  const newest = f.sort === "new";
+  if (f.group && newest) {
+    // Gruppen nach ihrer neuesten Regel, darin neueste zuerst
+    const best = new Map();
+    all.forEach((r) => { const k = groupKey(r); if (!best.has(k) || cmpNewest(r, best.get(k)) < 0) best.set(k, r); });
+    all.sort((a, b) => cmpNewest(best.get(groupKey(a)), best.get(groupKey(b))) || groupKey(a).localeCompare(groupKey(b)) || cmpNewest(a, b) || byName(a, b));
+  } else if (f.group) {
+    all.sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), locale()) || groupKey(a).localeCompare(groupKey(b)) || byName(a, b));
+  } else if (newest) {
+    all.sort((a, b) => cmpNewest(a, b) || byName(a, b));
   } else {
-    all.sort((a, b) => (a.owner === "torwacht" ? 0 : 1) - (b.owner === "torwacht" ? 0 : 1) || (a.display || "").localeCompare(b.display || "", locale()));
+    all.sort((a, b) => (a.owner === "torwacht" ? 0 : 1) - (b.owner === "torwacht" ? 0 : 1) || byName(a, b));
   }
   const shown = all.slice(0, 400);
   S.visibleRules = shown;
   const groups = new Set(all.map(groupKey)).size;
-  $("#rlCount").textContent = L("{n} von {total} Regeln", { n: num(all.length), total: num((S.rules || []).length) }) + (f.group ? ` · ${Ln(groups, "1 Programm", "{n} Programme")}` : "");
+  $("#rlCount").textContent = L("{n} von {total} Regeln", { n: num(all.length), total: num((S.rules || []).length) }) + (f.group ? ` · ${Ln(groups, "1 Programm", "{n} Programme")}` : "")
+    + (f.suspicious && S.susChecking ? ` · ${L("Programme werden geprüft …")}` : "");
   $("#rlNote").style.display = all.length > shown.length ? "" : "none";
   $("#rlNote").textContent = L("Die ersten {n} werden angezeigt – mit der Suche eingrenzen.", { n: num(shown.length) });
   const own = { torwacht: ["Torwacht", "violet"], system: ["Windows", ""], other: [L("Andere"), "info"] };
@@ -576,20 +666,20 @@ function drawRules() {
       lastGroup = groupKey(r);
       const n = counts.get(lastGroup);
       head = `<tr class="grp-row"><td colspan="8"><div class="cell-app">${r.app && icons++ < 80 ? appIcon(r.app) : `<span class="app-icon">${icon(r.app ? "app" : "globe")}</span>`}
-        <div class="grow ellipsis"><b>${r.app ? progLink(r.app, esc(groupLabel(r))) : esc(groupLabel(r))}</b> <span class="faint">· ${Ln(n, "1 Regel", "{n} Regeln")}</span>${r.app ? ` <span class="app-path" title="${esc(r.app)}">${esc(r.app)}</span>` : ""}</div>
+        <div class="grow ellipsis"><b>${r.app ? progLink(r.app, esc(groupLabel(r))) : esc(groupLabel(r))}</b> <span class="faint">· ${Ln(n, "1 Regel", "{n} Regeln")}</span> ${suspicionPill(r.app)}${r.app ? ` <span class="app-path" title="${esc(r.app)}">${esc(r.app)}</span>` : ""}</div>
         ${r.app && /\\/.test(r.app) ? `<a class="prog-link small" data-prog="${esc(r.app)}">${L("Details")} ${icon("chev")}</a>` : ""}</div></td></tr>`;
     }
     return `${head}<tr class="clickable ${r.enabled ? "" : "off"}" data-i="${i}">
       <td class="keep"><input type="checkbox" class="check" data-sel="${i}" ${S.selected.has(r.id) ? "checked" : ""}></td>
       <td class="keep"><label class="switch" data-sw="${i}"><input type="checkbox" ${r.enabled ? "checked" : ""}><span class="track"></span></label></td>
-      <td><div class="clamp2" title="${esc(r.display)}">${esc(r.display)}</div>${r.groupDisplay && r.owner !== "torwacht" ? `<div class="app-path ellipsis">${esc(r.groupDisplay)}</div>` : ""}${r.expires != null ? `<div class="app-path">${icon("clock")} ${r.expires === 0 ? L("bis zum Neustart") : fmtRelative(r.expires)}</div>` : ""}</td>
-      <td>${f.group ? `<span class="faint">${r.service ? esc(r.service) : "–"}</span>` : r.app ? `<div class="cell-app">${icons++ < 120 ? appIcon(r.app) : `<span class="app-icon">${icon("app")}</span>`}<div class="ellipsis" title="${esc(r.app)}">${progLink(r.app, esc(fileName(r.app)))}</div></div>` : `<span class="faint">${r.package ? L("Store-App") : L("Alle Programme")}</span>`}</td>
+      <td><div class="clamp2" title="${esc(r.display)}">${isNewRule(r) ? `<span class="pill info" style="margin-right:4px">${L("Neu")}</span>` : ""}${esc(r.display)}</div>${r.created && newest ? `<div class="app-path">${L("angelegt {date}", { date: fmtDate(r.created * 1000) })}</div>` : ""}${r.groupDisplay && r.owner !== "torwacht" ? `<div class="app-path ellipsis">${esc(r.groupDisplay)}</div>` : ""}${r.expires != null ? `<div class="app-path">${icon("clock")} ${r.expires === 0 ? L("bis zum Neustart") : fmtRelative(r.expires)}</div>` : ""}</td>
+      <td>${f.group ? `<span class="faint">${r.service ? esc(r.service) : "–"}</span>` : r.app ? `<div class="cell-app">${icons++ < 120 ? appIcon(r.app) : `<span class="app-icon">${icon("app")}</span>`}<div class="ellipsis" title="${esc(r.app)}">${progLink(r.app, esc(fileName(r.app)))} ${suspicionPill(r.app)}</div></div>` : `<span class="faint">${r.package ? L("Store-App") : L("Alle Programme")}</span>`}</td>
       <td>${dirIcon(r.direction)}</td>
       <td><span class="pill ${r.action === "allow" ? "good" : "hot"}">${r.action === "allow" ? L("Erlauben") : L("Blockieren")}</span></td>
       <td class="faint ellipsis" title="${esc(ruleTarget(r))}">${esc(ruleTarget(r))}</td>
       <td><span class="pill ${isBlocklistRule(r) ? "hot" : own[r.owner][1]}">${isBlocklistRule(r) ? L("Blockliste") : own[r.owner][0]}</span></td></tr>`;
   }).join("")
-    : `<tr><td colspan="8"><div class="empty">${icon("rules")}${f.owner !== "all" ? L("Keine passenden Regeln – „Alle“ zeigt auch Windows-Regeln") : L("Keine passenden Regeln")}</div></td></tr>`;
+    : `<tr><td colspan="8"><div class="empty">${icon("rules")}${f.suspicious ? (S.susChecking ? L("Programme werden geprüft …") : L("Keine Regeln für verdächtige Programme")) : f.owner !== "all" ? L("Keine passenden Regeln – „Alle“ zeigt auch Windows-Regeln") : L("Keine passenden Regeln")}</div></td></tr>`;
   const head = $("#rlProgHead");
   if (head) head.textContent = f.group ? L("Dienst") : L("Programm");
   $$("#rlBody tr[data-i]").forEach((tr) => (tr.onclick = (e) => {
@@ -858,6 +948,7 @@ function progLink(path, inner) {
 /** Nach Änderungen an Regeln: die Seite neu laden, die gerade Regeln zeigt. */
 function rulesChanged() {
   if (S.page === "rules") loadRules();
+  if (S.page === "overview") loadOverviewRules();
   if (S.page === "program") loadProgram(true);
 }
 
@@ -1446,6 +1537,8 @@ function qsStatic() {
     item("Befehle", "refresh", "Blocklisten jetzt aktualisieren", "Listen neu herunterladen", () => act(() => api.call("updateBlocklists"), L("Listen werden geladen"))),
     item("Befehle", "backup", "Schnappschuss anlegen", "Aktuelle Firewall sichern", () => act(() => api.call("createSnapshot", { label: L("Von Hand (Schnellsuche)") }), L("Schnappschuss angelegt"))),
     item("Befehle", "plus", "Neue Regel", "Regel-Editor öffnen", () => { go("rules"); setTimeout(() => openRuleEditor(null, {}), 300); }),
+    item("Befehle", "clock", "Zuletzt angelegte Regeln", "Regeln, neueste zuerst", showNewestRules),
+    item("Befehle", "warn", "Regeln verdächtiger Programme", "Nur Programme mit Verdachts-Hinweisen", () => { Object.assign(S.ruleFilter, { suspicious: true, owner: "all", q: "" }); go("rules"); }),
     item("Befehle", "ask", "Offene Nachfragen zeigen", "Nachfrage-Fenster öffnen", () => api.invoke("open_prompts")),
   ];
   return [...pages, ...sections, ...modes, ...cmds];

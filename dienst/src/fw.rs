@@ -190,6 +190,7 @@ impl Firewall {
                 profiles: r.Profiles().unwrap_or(PROFILE_ALL as i32) as u32,
                 owner,
                 expires: None,
+                created: None,
             }
         }
     }
